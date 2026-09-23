@@ -1,0 +1,10 @@
+# OS cruft
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
+
+# Environment secrets (add framework-specific entries once the stack is chosen)
+.env
+.env.local
