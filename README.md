@@ -20,8 +20,16 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 1: Foundation** — repo scaffolded, base ledger-shaped schema in place, CI skeleton
-wired up. No payment processing logic yet (that's Phase 3–4).
+🚧 **Phase 2: Merchant Management** — self-service onboarding, KYC document upload/review, JWT
+auth, and role-based access control (RBAC) are in. No payment processing logic yet (that's
+Phase 3–4).
+
+| Phase | Status |
+|---|---|
+| 1. Foundation | ✅ Done |
+| 2. Merchant Management | ✅ Done |
+| 3. Payment APIs | 🔲 Not started |
+| 4–12 | 🔲 Not started |
 
 ## Tech Stack
 
@@ -47,10 +55,11 @@ APIs/Processing), not Phase 1.
 ## Running Locally
 
 ```bash
-cp .env.example .env
+cp .env.example .env       # then set a real JWT_SECRET (see the comment in .env.example)
 npm install
 npm run docker:up          # starts Postgres + Redis
 npm run prisma:migrate     # creates the database schema
+npm run prisma:seed        # creates one OPS_ADMIN login for local testing
 npm run dev                # starts the API on http://localhost:3000
 ```
 
@@ -66,23 +75,37 @@ Other useful commands:
 ```bash
 npm run lint
 npm run typecheck
-npm test
+npm test                # unit tests - no database required
+npm run test:integration  # API/RBAC tests - requires docker:up + prisma:migrate first
+npm run test:all
 npm run build
 npm run docker:down
 ```
 
-## Database Schema (Phase 1)
+## API Endpoints (Phase 2)
 
-`prisma/schema.prisma` mirrors the generic schema from the research guide's Part 21:
-`merchants`, `payments`, `payment_events` (append-only state-transition audit trail),
-`ledger_entries` (append-only double-entry ledger), `refunds`, `settlements`. Amounts are stored
-as `BigInt` paise everywhere — never a float or decimal type — per the guide's Part 1.6 rule.
+| Method & Path | Auth | Purpose |
+|---|---|---|
+| `POST /merchants` | None (self-service) | Onboard a new merchant + its first `MERCHANT_ADMIN` user |
+| `GET /merchants/:id` | Bearer token | View a merchant — own merchant only, or any if internal staff |
+| `POST /merchants/:id/documents` | Bearer token | Upload a KYC document reference (`PAN` / `GST` / `BANK_PROOF`) |
+| `PATCH /merchants/:id/documents/:documentId/status` | `OPS_ADMIN` only | Verify or reject a document |
+| `PATCH /merchants/:id/status` | `OPS_ADMIN` only | Activate / suspend / reject a merchant — blocked until required documents are verified |
+| `POST /auth/login` | None | Exchange email + password for a JWT |
+
+## Database Schema
+
+`prisma/schema.prisma` mirrors the generic schema from the research guide's Part 21 and Part 7:
+`merchants`, `users` (with role-based `UserRole`), `merchant_documents`, `merchant_bank_accounts`,
+`audit_logs`, plus the Phase 1 payment-shaped tables (`payments`, `payment_events`,
+`ledger_entries`, `refunds`, `settlements`). Amounts are stored as `BigInt` paise everywhere —
+never a float or decimal type — per the guide's Part 1.6 rule.
 
 ## Development Roadmap
 
 Following the research guide's Part 20 (12 phases): Foundation → Merchant Management → Payment
 APIs → Payment Processing → Ledger → Refunds → Settlement → Reconciliation → Reporting →
-Risk/Security → Performance → Production Infrastructure. Currently at **Phase 1**.
+Risk/Security → Performance → Production Infrastructure. Currently at **Phase 2**.
 
 ## Scope (non-negotiable from day one)
 

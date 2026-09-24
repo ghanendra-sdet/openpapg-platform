@@ -39,17 +39,107 @@ enum LedgerEntryType {
   CREDIT
 }
 
+// Phase 2: Merchant Management - see guide Part 7.1-7.3.
+enum UserRole {
+  MERCHANT_VIEWER // merchant-side, read-only
+  MERCHANT_ADMIN // merchant-side, can manage own merchant's documents/settings
+  SUPPORT_AGENT // internal, read-only across merchants
+  OPS_ADMIN // internal, can verify documents and change merchant status
+}
+
+enum DocumentType {
+  PAN
+  GST
+  BANK_PROOF
+}
+
+enum DocumentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
 model Merchant {
   id        String         @id @default(cuid())
   name      String
+  panNumber String         @unique
+  gstNumber String?        @unique
   status    MerchantStatus @default(PENDING)
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
-  payments    Payment[]
-  settlements Settlement[]
+  payments     Payment[]
+  settlements  Settlement[]
+  documents    MerchantDocument[]
+  bankAccounts MerchantBankAccount[]
+  users        User[]
 
   @@map("merchants")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  role         UserRole
+  merchantId   String? // null for internal staff (SUPPORT_AGENT, OPS_ADMIN)
+  createdAt    DateTime @default(now())
+
+  merchant  Merchant?  @relation(fields: [merchantId], references: [id])
+  auditLogs AuditLog[]
+
+  @@index([merchantId])
+  @@map("users")
+}
+
+// KYC/KYB documents - see guide Part 7.2. fileReference is a metadata
+// pointer only (e.g. an object storage key/URL); Phase 2 does not implement
+// real file storage.
+model MerchantDocument {
+  id            String         @id @default(cuid())
+  merchantId    String
+  type          DocumentType
+  fileReference String
+  status        DocumentStatus @default(PENDING)
+  uploadedAt    DateTime       @default(now())
+  reviewedAt    DateTime?
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId])
+  @@map("merchant_documents")
+}
+
+model MerchantBankAccount {
+  id                  String   @id @default(cuid())
+  merchantId          String
+  accountHolderName   String
+  accountNumberMasked String
+  ifsc                String
+  isPrimary           Boolean  @default(true)
+  createdAt           DateTime @default(now())
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId])
+  @@map("merchant_bank_accounts")
+}
+
+// Immutable record of who did what - see guide Part 7.14. Every merchant
+// status change is written here, never just logged to stdout.
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  action      String
+  targetType  String
+  targetId    String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  actor User? @relation(fields: [actorUserId], references: [id])
+
+  @@index([targetType, targetId])
+  @@map("audit_logs")
 }
 
 model Payment {
