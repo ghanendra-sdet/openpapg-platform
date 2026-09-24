@@ -32,9 +32,8 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 8: Reconciliation** — a matching engine comparing internal records against a supplied
-(simulated) bank statement, with 4 mismatch categories persisted for investigation. No real bank
-integration exists or is planned — see [Scope](#scope-non-negotiable-from-day-one).
+🚧 **Phase 9: Reporting** — filtered transaction reports (JSON/CSV) and a summary/success-rate
+report per merchant and period.
 
 | Phase | Status |
 |---|---|
@@ -46,7 +45,8 @@ integration exists or is planned — see [Scope](#scope-non-negotiable-from-day-
 | 6. Refunds | ✅ Done |
 | 7. Settlement | ✅ Done |
 | 8. Reconciliation | ✅ Done |
-| 9–12 | 🔲 Not started |
+| 9. Reporting | ✅ Done |
+| 10–12 | 🔲 Not started |
 
 ## Tech Stack
 
@@ -123,6 +123,8 @@ npm run docker:down
 | `GET /merchants/:id/reconciliation` | `OPS_ADMIN` / `SUPPORT_AGENT` | List reconciliation runs |
 | `GET /merchants/:id/reconciliation/:runId/mismatches` | `OPS_ADMIN` / `SUPPORT_AGENT` | List mismatches found in a run |
 | `POST /merchants/:id/reconciliation/mismatches/:mismatchId/resolve` | `OPS_ADMIN` only | Mark a mismatch resolved |
+| `GET /merchants/:id/reports/transactions?from=&to=&status=&format=` | Bearer token (JWT) | Filtered transaction list — `format=csv` for a CSV download instead of JSON |
+| `GET /merchants/:id/reports/summary?from=&to=` | Bearer token (JWT) | Counts by status, success rate, gross successful volume for a period |
 | `PUT /merchants/:id/webhook` | Bearer token (JWT) | Set the webhook delivery URL (returns a signing secret) |
 | `GET /merchants/:id/webhook` | Bearer token (JWT) | View current webhook config |
 | `GET /merchants/:id/webhook-deliveries` | Bearer token (JWT) | Delivery history, successful and failed |

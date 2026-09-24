@@ -1,6 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
-import { validateBody } from '../../middleware/validate.js';
+import { validateBody, validateQuery } from '../../middleware/validate.js';
 import { canAccessMerchant, canChangeMerchantStatus } from '../../lib/rbac.js';
 import {
   changeMerchantStatusSchema,
@@ -15,6 +15,8 @@ import * as settlementService from '../settlement/settlement.service.js';
 import { runSettlementSchema } from '../settlement/settlement.schema.js';
 import * as reconciliationService from '../reconciliation/reconciliation.service.js';
 import { runReconciliationSchema } from '../reconciliation/reconciliation.schema.js';
+import * as reportService from '../reports/report.service.js';
+import { transactionReportQuerySchema, summaryReportQuerySchema } from '../reports/report.schema.js';
 import { prisma } from '../../db.js';
 
 export const merchantRouter = Router();
@@ -351,6 +353,50 @@ merchantRouter.post(
     try {
       const resolved = await reconciliationService.resolveMismatch(requiredParam(req, 'mismatchId'));
       res.status(200).json(resolved);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Phase 9: Reporting - guide Part 7.13. Same access rule as viewing the
+// merchant itself (own merchant, or any if internal staff).
+merchantRouter.get(
+  '/:id/reports/transactions',
+  requireAuth,
+  validateQuery(transactionReportQuerySchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot view reports for this merchant.' } });
+        return;
+      }
+      const report = await reportService.getTransactionReport(id, req.query as never);
+      if (report.format === 'csv') {
+        res.status(200).header('Content-Type', 'text/csv').send(report.body);
+        return;
+      }
+      res.status(200).json(report.body);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.get(
+  '/:id/reports/summary',
+  requireAuth,
+  validateQuery(summaryReportQuerySchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot view reports for this merchant.' } });
+        return;
+      }
+      const summary = await reportService.getSummaryReport(id, req.query as never);
+      res.status(200).json(summary);
     } catch (err) {
       next(err);
     }
