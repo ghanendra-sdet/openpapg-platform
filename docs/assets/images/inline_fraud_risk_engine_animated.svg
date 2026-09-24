@@ -1,0 +1,321 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 980" width="1440" height="980" font-family="'SF Pro Display', -apple-system, 'Segoe UI', Roboto, Helvetica, sans-serif">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#080b14"/>
+      <stop offset="50%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+
+    <!-- Card Gradients -->
+    <linearGradient id="cardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.95"/>
+    </linearGradient>
+
+    <linearGradient id="scanBeamGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Glow Filters -->
+    <filter id="glowCyan" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="glowGreen" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="glowRed" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Cyber Grid -->
+    <pattern id="cyberGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#334155" stroke-width="0.6" stroke-opacity="0.3"/>
+      <circle cx="40" cy="0" r="1" fill="#38bdf8" fill-opacity="0.2"/>
+    </pattern>
+
+    <!-- Markers -->
+    <marker id="arrowCyan" markerWidth="10" markerHeight="8" refX="8" refY="4" orient="auto">
+      <polygon points="0 0, 10 4, 0 8" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrowGreen" markerWidth="10" markerHeight="8" refX="8" refY="4" orient="auto">
+      <polygon points="0 0, 10 4, 0 8" fill="#10b981"/>
+    </marker>
+    <marker id="arrowAmber" markerWidth="10" markerHeight="8" refX="8" refY="4" orient="auto">
+      <polygon points="0 0, 10 4, 0 8" fill="#f59e0b"/>
+    </marker>
+    <marker id="arrowRose" markerWidth="10" markerHeight="8" refX="8" refY="4" orient="auto">
+      <polygon points="0 0, 10 4, 0 8" fill="#ef4444"/>
+    </marker>
+
+    <style><![CDATA[
+      .flow-cyan {
+        stroke: #38bdf8;
+        stroke-width: 2.2;
+        stroke-dasharray: 8 6;
+        animation: dashMove 2s linear infinite;
+      }
+      .flow-green {
+        stroke: #10b981;
+        stroke-width: 2.6;
+        stroke-dasharray: 8 6;
+        animation: dashMove 1.8s linear infinite;
+      }
+      .flow-amber {
+        stroke: #f59e0b;
+        stroke-width: 2.4;
+        stroke-dasharray: 8 6;
+        animation: dashMove 2.2s linear infinite;
+      }
+      .flow-rose {
+        stroke: #ef4444;
+        stroke-width: 2.6;
+        stroke-dasharray: 8 6;
+        animation: dashMove 2.6s linear infinite;
+      }
+      @keyframes dashMove {
+        to { stroke-dashoffset: -28; }
+      }
+      .radar-sweep {
+        animation: sweepRadar 3s ease-in-out infinite alternate;
+      }
+      @keyframes sweepRadar {
+        0% { transform: translateY(0px); opacity: 0.1; }
+        50% { opacity: 0.7; }
+        100% { transform: translateY(180px); opacity: 0.1; }
+      }
+      .shield-pulse {
+        animation: shieldGlow 2.5s ease-in-out infinite alternate;
+      }
+      @keyframes shieldGlow {
+        0% { filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.3)); }
+        100% { filter: drop-shadow(0 0 20px rgba(16, 185, 129, 0.5)); }
+      }
+    ]]></style>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1440" height="980" fill="url(#bgGrad)"/>
+  <rect width="1440" height="980" fill="url(#cyberGrid)"/>
+
+  <!-- Glowing background orbs -->
+  <circle cx="720" cy="420" r="260" fill="#38bdf8" fill-opacity="0.03" filter="blur(90px)"/>
+  <circle cx="1180" cy="780" r="220" fill="#10b981" fill-opacity="0.04" filter="blur(80px)"/>
+  <circle cx="260" cy="780" r="220" fill="#ef4444" fill-opacity="0.04" filter="blur(80px)"/>
+
+  <!-- ========================================================================================== -->
+  <!-- HEADER -->
+  <!-- ========================================================================================== -->
+  <g transform="translate(50, 36)">
+    <rect width="1340" height="76" rx="16" fill="#0f172a" fill-opacity="0.9" stroke="#334155" stroke-width="1.5"/>
+    <circle cx="28" cy="38" r="14" fill="#ef4444" fill-opacity="0.15"/>
+    <circle cx="28" cy="38" r="6" fill="#ef4444" filter="url(#glowRed)"/>
+
+    <text x="54" y="32" fill="#f8fafc" font-size="20" font-weight="800" letter-spacing="0.5">IN-LINE REAL-TIME FRAUD DETECTION &amp; RISK SCORING ENGINE</text>
+    <text x="54" y="54" fill="#94a3b8" font-size="13" font-weight="500">Pre-Authorization Risk Evaluation Pipeline, Sub-50ms Latency Budget, Redis Sliding Windows &amp; 3-Tier Decision Boundary</text>
+
+    <g transform="translate(1090, 20)">
+      <rect width="230" height="36" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1"/>
+      <circle cx="18" cy="18" r="4" fill="#38bdf8" filter="url(#glowCyan)"/>
+      <text x="32" y="22" fill="#38bdf8" font-size="11" font-weight="700">LATENCY BUDGET: &lt; 50ms p99</text>
+    </g>
+  </g>
+
+  <!-- ========================================================================================== -->
+  <!-- TOP SECTION: LATENCY BUDGET BREAKDOWN (X: 50, Y: 135, W: 1340, H: 105) -->
+  <!-- ========================================================================================== -->
+  <g transform="translate(50, 135)">
+    <rect width="1340" height="105" rx="14" fill="url(#cardGrad)" stroke="#1e293b" stroke-width="1.5"/>
+    
+    <rect x="0" y="0" width="1340" height="32" rx="14" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <text x="20" y="21" fill="#38bdf8" font-size="11" font-weight="800">STRICT PRE-AUTH LATENCY BUDGET ALLOCATION (&lt; 50ms TOTAL BUDGET)</text>
+
+    <!-- Stage 1 -->
+    <g transform="translate(30, 48)">
+      <rect width="290" height="44" rx="8" fill="#020617" stroke="#38bdf8" stroke-width="1"/>
+      <text x="16" y="20" fill="#ffffff" font-size="12" font-weight="700">1. Feature Extraction: &lt; 5ms</text>
+      <text x="16" y="36" fill="#94a3b8" font-size="10">IP, Device Canvas, Fingerprint, Card Hash</text>
+    </g>
+
+    <!-- Stage 2 -->
+    <g transform="translate(350, 48)">
+      <rect width="290" height="44" rx="8" fill="#020617" stroke="#a855f7" stroke-width="1"/>
+      <text x="16" y="20" fill="#ffffff" font-size="12" font-weight="700">2. Fast-Path Filters: &lt; 2ms</text>
+      <text x="16" y="36" fill="#94a3b8" font-size="10">Redis Bloom Filter Blacklist / Whitelist</text>
+    </g>
+
+    <!-- Stage 3 -->
+    <g transform="translate(670, 48)">
+      <rect width="290" height="44" rx="8" fill="#020617" stroke="#f59e0b" stroke-width="1"/>
+      <text x="16" y="20" fill="#ffffff" font-size="12" font-weight="700">3. Velocity ZSET Logs: &lt; 18ms</text>
+      <text x="16" y="36" fill="#94a3b8" font-size="10">Rolling 60s/1h window on Card, IP, Device</text>
+    </g>
+
+    <!-- Stage 4 -->
+    <g transform="translate(990, 48)">
+      <rect width="320" height="44" rx="8" fill="#020617" stroke="#10b981" stroke-width="1"/>
+      <text x="16" y="20" fill="#ffffff" font-size="12" font-weight="700">4. ML Scoring &amp; Decision: &lt; 15ms</text>
+      <text x="16" y="36" fill="#94a3b8" font-size="10">LightGBM Anomaly Model + Policy Matrix</text>
+    </g>
+  </g>
+
+  <!-- ========================================================================================== -->
+  <!-- MIDDLE SECTION: THE IN-LINE DETECTION PIPELINE (X: 50, Y: 265, W: 1340, H: 380) -->
+  <!-- ========================================================================================== -->
+  <g transform="translate(50, 265)">
+    <rect width="1340" height="380" rx="16" fill="url(#cardGrad)" stroke="#1e293b" stroke-width="2"/>
+
+    <rect x="0" y="0" width="1340" height="44" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <circle cx="24" cy="22" r="6" fill="#38bdf8" filter="url(#glowCyan)"/>
+    <text x="42" y="27" fill="#f8fafc" font-size="14" font-weight="800">STAGE-BY-STAGE IN-LINE SCORING PIPELINE</text>
+    <text x="1060" y="27" fill="#94a3b8" font-size="12">Zero-Downtime High-Throughput</text>
+
+    <!-- STEP 1: INCOMING REQUEST & EXTRACTION -->
+    <g transform="translate(30, 65)">
+      <rect width="280" height="220" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+      <rect x="12" y="12" width="135" height="20" rx="5" fill="#0284c7" fill-opacity="0.2" stroke="#38bdf8" stroke-width="0.8"/>
+      <text x="20" y="26" fill="#38bdf8" font-size="10" font-weight="800">1. INGEST &amp; METADATA</text>
+
+      <text x="14" y="58" fill="#ffffff" font-size="15" font-weight="800">Payload Extraction</text>
+      
+      <rect x="12" y="72" width="256" height="125" rx="6" fill="#020617" stroke="#334155" stroke-width="1"/>
+      <text x="20" y="92" fill="#94a3b8" font-family="monospace" font-size="10">client_ip:   49.207.18.92 (BLR)</text>
+      <text x="20" y="110" fill="#94a3b8" font-family="monospace" font-size="10">device_id:   f7a901...39b</text>
+      <text x="20" y="128" fill="#94a3b8" font-family="monospace" font-size="10">card_hash:   SHA256(PAN)</text>
+      <text x="20" y="146" fill="#94a3b8" font-family="monospace" font-size="10">vpa_hash:    rahul@oksbi</text>
+      <text x="20" y="164" fill="#94a3b8" font-family="monospace" font-size="10">amount:      ₹50,000.00</text>
+      <text x="20" y="182" fill="#38bdf8" font-family="monospace" font-size="10" font-weight="700">vpn_proxy:   FALSE</text>
+    </g>
+
+    <!-- STEP 2: FAST-PATH BLACKLIST / WHITELIST -->
+    <g transform="translate(345, 65)">
+      <rect width="280" height="220" rx="12" fill="#0f172a" stroke="#a855f7" stroke-width="2"/>
+      <rect x="12" y="12" width="145" height="20" rx="5" fill="#581c87" fill-opacity="0.2" stroke="#a855f7" stroke-width="0.8"/>
+      <text x="20" y="26" fill="#c084fc" font-size="10" font-weight="800">2. FAST-PATH FILTER</text>
+
+      <text x="14" y="58" fill="#ffffff" font-size="15" font-weight="800">Redis Bloom Filter</text>
+
+      <rect x="12" y="72" width="256" height="125" rx="6" fill="#020617" stroke="#334155" stroke-width="1"/>
+      <text x="20" y="92" fill="#c084fc" font-size="10" font-weight="700">Bloom Filter Checks (1.2ms):</text>
+      <text x="20" y="112" fill="#94a3b8" font-size="10">• Stolen Card List (RBI / Scheme)</text>
+      <text x="20" y="130" fill="#94a3b8" font-size="10">• Fraud VPA Blacklist (NPCI)</text>
+      <text x="20" y="148" fill="#94a3b8" font-size="10">• Tor Exit Nodes / High-Risk ASN</text>
+      <text x="20" y="170" fill="#10b981" font-size="10" font-weight="700">Result: CLEAN (Pass to Velocity)</text>
+    </g>
+
+    <!-- STEP 3: STATEFUL VELOCITY ENGINE (REDIS ZSET) -->
+    <g transform="translate(660, 65)" class="shield-pulse">
+      <rect width="340" height="220" rx="12" fill="#0f172a" stroke="#f59e0b" stroke-width="2"/>
+      <rect x="12" y="12" width="165" height="20" rx="5" fill="#78350f" fill-opacity="0.2" stroke="#f59e0b" stroke-width="0.8"/>
+      <text x="20" y="26" fill="#fbbf24" font-size="10" font-weight="800">3. VELOCITY ENGINE</text>
+
+      <text x="14" y="58" fill="#ffffff" font-size="15" font-weight="800">Sliding Window Logs (ZSET)</text>
+
+      <rect x="12" y="72" width="316" height="125" rx="6" fill="#020617" stroke="#334155" stroke-width="1"/>
+      <text x="20" y="92" fill="#f59e0b" font-family="monospace" font-size="10">ZREMRANGEBYSCORE key 0 (now-60)</text>
+      <text x="20" y="110" fill="#f59e0b" font-family="monospace" font-size="10">ZCARD key → tx_count_in_window</text>
+      <text x="20" y="130" fill="#e2e8f0" font-size="10">• Card Velocity: 1 tx / 60s (&lt; 3 max)</text>
+      <text x="20" y="148" fill="#e2e8f0" font-size="10">• IP Velocity: 2 tx / 60s (&lt; 10 max)</text>
+      <text x="20" y="166" fill="#10b981" font-size="10" font-weight="700">• Geo-Velocity: 0 km/h (Normal)</text>
+    </g>
+
+    <!-- STEP 4: RISK SCORE AGGREGATOR -->
+    <g transform="translate(1030, 65)">
+      <rect width="280" height="220" rx="12" fill="#0f172a" stroke="#10b981" stroke-width="2"/>
+      <rect x="12" y="12" width="150" height="20" rx="5" fill="#065f46" fill-opacity="0.2" stroke="#10b981" stroke-width="0.8"/>
+      <text x="20" y="26" fill="#34d399" font-size="10" font-weight="800">4. SCORING ENGINE</text>
+
+      <text x="14" y="58" fill="#ffffff" font-size="15" font-weight="800">Composite Risk Score</text>
+
+      <!-- Meter Visual -->
+      <rect x="12" y="75" width="256" height="35" rx="6" fill="#020617" stroke="#334155" stroke-width="1"/>
+      <rect x="14" y="77" width="55" height="31" rx="4" fill="#10b981" fill-opacity="0.8"/>
+      <text x="140" y="98" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="900">SCORE: 18 / 100</text>
+
+      <text x="14" y="135" fill="#a7f3d0" font-size="11" font-weight="700">Low Risk Transaction</text>
+      <text x="14" y="155" fill="#94a3b8" font-size="10">• Known good device fingerprint</text>
+      <text x="14" y="172" fill="#94a3b8" font-size="10">• Normal velocity &amp; billing match</text>
+      <text x="14" y="189" fill="#10b981" font-size="10" font-weight="700">Action: Fast-Path APPROVE</text>
+    </g>
+
+    <!-- Connection flows between steps -->
+    <path d="M 310 175 L 345 175" fill="none" class="flow-cyan" marker-end="url(#arrowCyan)"/>
+    <path d="M 625 175 L 660 175" fill="none" class="flow-cyan" marker-end="url(#arrowCyan)"/>
+    <path d="M 1000 175 L 1030 175" fill="none" class="flow-green" marker-end="url(#arrowGreen)"/>
+
+    <!-- Bottom summary inside pipeline -->
+    <rect x="30" y="305" width="1280" height="55" rx="8" fill="#020617" stroke="#334155" stroke-width="1"/>
+    <text x="45" y="328" fill="#38bdf8" font-size="12" font-weight="700">Botnet &amp; Carding Mitigation:</text>
+    <text x="45" y="346" fill="#94a3b8" font-size="11">If an attacker executes 100 micro-transactions from 100 rotated IPs, the Card Hash Velocity and Device Canvas Fingerprint catch the cluster at transaction #4 and auto-blocks further attempts.</text>
+  </g>
+
+  <!-- ========================================================================================== -->
+  <!-- LOWER SECTION: THE 3 DECISION BOUNDARIES (X: 50, Y: 670, W: 1340, H: 270) -->
+  <!-- ========================================================================================== -->
+  <g transform="translate(50, 670)">
+    <rect width="1340" height="270" rx="16" fill="url(#cardGrad)" stroke="#1e293b" stroke-width="2"/>
+
+    <rect x="0" y="0" width="1340" height="44" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <circle cx="24" cy="22" r="6" fill="#10b981" filter="url(#glowGreen)"/>
+    <text x="42" y="27" fill="#f8fafc" font-size="14" font-weight="800">THE THREE-TIER POLICY DECISION BOUNDARIES</text>
+    <text x="1080" y="27" fill="#94a3b8" font-size="12">Zero-Friction Conversion Optimization</text>
+
+    <!-- BOUNDARY 1: APPROVE (0 - 30) -->
+    <g transform="translate(30, 65)">
+      <rect width="400" height="180" rx="12" fill="#064e3b" fill-opacity="0.4" stroke="#10b981" stroke-width="2"/>
+      <rect x="16" y="16" width="140" height="22" rx="6" fill="#022c22" stroke="#10b981" stroke-width="0.8"/>
+      <text x="24" y="31" fill="#34d399" font-size="11" font-weight="800">SCORE: 0 — 30</text>
+
+      <text x="16" y="64" fill="#ffffff" font-size="18" font-weight="900">APPROVE (Green Path)</text>
+      <text x="16" y="86" fill="#a7f3d0" font-size="12" font-weight="600">Frictionless Checkout Execution</text>
+      
+      <text x="16" y="114" fill="#e2e8f0" font-size="11">• Direct dispatch to Bank CBS / NPCI Switch</text>
+      <text x="16" y="132" fill="#e2e8f0" font-size="11">• Max conversion rate (no unnecessary hurdles)</text>
+      <text x="16" y="150" fill="#10b981" font-size="11" font-weight="700">• p99 Latency: ~32ms total decision time</text>
+    </g>
+
+    <!-- BOUNDARY 2: CHALLENGE (31 - 70) -->
+    <g transform="translate(470, 65)">
+      <rect width="400" height="180" rx="12" fill="#451a03" fill-opacity="0.4" stroke="#f59e0b" stroke-width="2"/>
+      <rect x="16" y="16" width="140" height="22" rx="6" fill="#271202" stroke="#f59e0b" stroke-width="0.8"/>
+      <text x="24" y="31" fill="#fbbf24" font-size="11" font-weight="800">SCORE: 31 — 70</text>
+
+      <text x="16" y="64" fill="#ffffff" font-size="18" font-weight="900">CHALLENGE (Step-Up Auth)</text>
+      <text x="16" y="86" fill="#fef08a" font-size="12" font-weight="600">Mandatory Secondary Verification</text>
+
+      <text x="16" y="114" fill="#e2e8f0" font-size="11">• Strict 3DS 2.0 Challenge (OTP / Push Notif)</text>
+      <text x="16" y="132" fill="#e2e8f0" font-size="11">• Frictionless exemption denied for security</text>
+      <text x="16" y="150" fill="#fbbf24" font-size="11" font-weight="700">• Shifts chargeback liability to Issuing Bank</text>
+    </g>
+
+    <!-- BOUNDARY 3: BLOCK (71 - 100) -->
+    <g transform="translate(910, 65)">
+      <rect width="400" height="180" rx="12" fill="#4c0519" fill-opacity="0.4" stroke="#ef4444" stroke-width="2"/>
+      <rect x="16" y="16" width="140" height="22" rx="6" fill="#2c040d" stroke="#ef4444" stroke-width="0.8"/>
+      <text x="24" y="31" fill="#fb7185" font-size="11" font-weight="800">SCORE: 71 — 100</text>
+
+      <text x="16" y="64" fill="#ffffff" font-size="18" font-weight="900">BLOCK (Immediate Decline)</text>
+      <text x="16" y="86" fill="#fecdd3" font-size="12" font-weight="600">Terminated at Edge (HTTP 400)</text>
+
+      <text x="16" y="114" fill="#e2e8f0" font-size="11">• Zero calls sent to downstream Bank CBS</text>
+      <text x="16" y="132" fill="#e2e8f0" font-size="11">• Saves acquiring switch transaction fees</text>
+      <text x="16" y="150" fill="#ef4444" font-size="11" font-weight="700">• Protects PA against 1% ECMP chargeback limit</text>
+    </g>
+  </g>
+</svg>

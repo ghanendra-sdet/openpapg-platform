@@ -1,0 +1,411 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1150" width="100%" height="100%" font-family="Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <pattern id="grid-pattern" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.75" stroke-opacity="0.4"/>
+      <circle cx="40" cy="40" r="1" fill="#334155" fill-opacity="0.5"/>
+    </pattern>
+
+    <filter id="glow-cyan" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="glow-emerald" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="glow-purple" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="glow-amber" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="card-shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.6"/>
+    </filter>
+
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#030712"/>
+      <stop offset="50%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+
+    <linearGradient id="header-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#c084fc"/>
+    </linearGradient>
+
+    <marker id="m-cyan" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#38bdf8"/>
+    </marker>
+    <marker id="m-emerald" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#10b981"/>
+    </marker>
+    <marker id="m-purple" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#a855f7"/>
+    </marker>
+    <marker id="m-amber" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#f59e0b"/>
+    </marker>
+
+    <style><![CDATA[
+      @keyframes dash-flow {
+        0% { stroke-dashoffset: 48; }
+        100% { stroke-dashoffset: 0; }
+      }
+
+      @keyframes pulse-node {
+        0%, 100% { opacity: 0.6; }
+        50% { opacity: 1; filter: drop-shadow(0 0 8px currentColor); }
+      }
+
+      .line-cyan {
+        stroke: #38bdf8;
+        stroke-dasharray: 8 6;
+        animation: dash-flow 1.5s linear infinite;
+      }
+
+      .line-emerald {
+        stroke: #10b981;
+        stroke-dasharray: 8 6;
+        animation: dash-flow 1.5s linear infinite;
+      }
+
+      .line-purple {
+        stroke: #a855f7;
+        stroke-dasharray: 8 6;
+        animation: dash-flow 1.5s linear infinite;
+      }
+
+      .line-amber {
+        stroke: #f59e0b;
+        stroke-dasharray: 8 6;
+        animation: dash-flow 1.5s linear infinite;
+      }
+
+      .beacon {
+        animation: pulse-node 2s ease-in-out infinite;
+      }
+    ]]></style>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect width="1600" height="1150" fill="url(#bg-grad)"/>
+  <rect width="1600" height="1150" fill="url(#grid-pattern)"/>
+
+  <!-- Radial Glow Orbs -->
+  <circle cx="800" cy="200" r="300" fill="#0284c7" opacity="0.08" filter="blur(100px)"/>
+  <circle cx="300" cy="600" r="250" fill="#8b5cf6" opacity="0.07" filter="blur(90px)"/>
+  <circle cx="1300" cy="600" r="250" fill="#10b981" opacity="0.08" filter="blur(90px)"/>
+
+  <!-- ========================================================================= -->
+  <!-- HEADER BANNER                                                             -->
+  <!-- ========================================================================= -->
+  <g transform="translate(80, 35)">
+    <rect width="1440" height="85" rx="14" fill="#0b1329" stroke="#1e293b" stroke-width="1.5" filter="url(#card-shadow)"/>
+    <text x="35" y="38" fill="url(#header-grad)" font-size="24" font-weight="800" letter-spacing="-0.02em">
+      ENTERPRISE HIGH-THROUGHPUT SYSTEM ARCHITECTURE &amp; TOPOLOGY
+    </text>
+    <text x="35" y="64" fill="#94a3b8" font-size="13" font-weight="500">
+      Multi-AZ Active-Active Microservices Architecture • 8,000 TPS Flash Sale Scalability • p99 &lt; 50ms Latency SLA
+    </text>
+
+    <!-- Health Badges -->
+    <g transform="translate(1080, 24)">
+      <rect width="160" height="36" rx="8" fill="#0f172a" stroke="#10b981" stroke-width="1.2"/>
+      <circle cx="18" cy="18" r="4.5" fill="#10b981" class="beacon"/>
+      <text x="30" y="16" fill="#f8fafc" font-size="11" font-weight="700">8,000 TPS Scaled</text>
+      <text x="30" y="28" fill="#10b981" font-size="9" font-weight="600">Zero Loss ACID Pool</text>
+    </g>
+
+    <g transform="translate(1255, 24)">
+      <rect width="150" height="36" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2"/>
+      <circle cx="18" cy="18" r="4.5" fill="#38bdf8" class="beacon"/>
+      <text x="30" y="16" fill="#f8fafc" font-size="11" font-weight="700">Multi-AZ Active</text>
+      <text x="30" y="28" fill="#38bdf8" font-size="9" font-weight="600">RTO &lt; 30s • RPO = 0</text>
+    </g>
+  </g>
+
+  <!-- ========================================================================= -->
+  <!-- TIER 1: CLIENT & INGRESS LAYER                                            -->
+  <!-- ========================================================================= -->
+  <!-- Client Boxes -->
+  <g transform="translate(80, 155)">
+    <!-- 1. Customer Checkout -->
+    <g transform="translate(40, 0)" filter="url(#card-shadow)">
+      <rect width="240" height="65" rx="10" fill="#0f172a" stroke="#38bdf8" stroke-width="1.8"/>
+      <text x="25" y="30" fill="#ffffff" font-size="14" font-weight="700">📱 Mobile &amp; Web Checkout</text>
+      <text x="25" y="48" fill="#38bdf8" font-size="11" font-weight="600">UPI Intent / Card CoFT SDK</text>
+    </g>
+
+    <!-- 2. Merchant Backend Server -->
+    <g transform="translate(360, 0)" filter="url(#card-shadow)">
+      <rect width="250" height="65" rx="10" fill="#0f172a" stroke="#a855f7" stroke-width="1.8"/>
+      <text x="25" y="30" fill="#ffffff" font-size="14" font-weight="700">🏬 Merchant Backend API</text>
+      <text x="25" y="48" fill="#c084fc" font-size="11" font-weight="600">POST /v1/orders (paise locked)</text>
+    </g>
+
+    <!-- 3. Merchant Dashboard -->
+    <g transform="translate(700, 0)" filter="url(#card-shadow)">
+      <rect width="250" height="65" rx="10" fill="#0f172a" stroke="#10b981" stroke-width="1.8"/>
+      <text x="25" y="30" fill="#ffffff" font-size="14" font-weight="700">📊 Merchant Portal (Next.js)</text>
+      <text x="25" y="48" fill="#34d399" font-size="11" font-weight="600">Analytics, Refunds &amp; Recon</text>
+    </g>
+
+    <!-- 4. Operations & Admin -->
+    <g transform="translate(1040, 0)" filter="url(#card-shadow)">
+      <rect width="240" height="65" rx="10" fill="#0f172a" stroke="#f59e0b" stroke-width="1.8"/>
+      <text x="25" y="30" fill="#ffffff" font-size="14" font-weight="700">🛡️ Platform Admin Console</text>
+      <text x="25" y="48" fill="#fbbf24" font-size="11" font-weight="600">KYB, Nodal Escrow, Tiers</text>
+    </g>
+  </g>
+
+  <!-- Animated Ingress Connectors to API Gateway -->
+  <path d="M 240 220 L 240 270 L 750 270 L 750 310" class="line-cyan" stroke-width="2.5" fill="none" marker-end="url(#m-cyan)"/>
+  <path d="M 605 220 L 605 270 L 780 270 L 780 310" class="line-purple" stroke-width="2.5" fill="none" marker-end="url(#m-purple)"/>
+  <path d="M 945 220 L 945 270 L 820 270 L 820 310" class="line-emerald" stroke-width="2" fill="none" marker-end="url(#m-emerald)"/>
+  <path d="M 1280 220 L 1280 270 L 850 270 L 850 310" class="line-amber" stroke-width="2" fill="none" marker-end="url(#m-amber)"/>
+
+  <!-- ========================================================================= -->
+  <!-- TIER 2: EDGE INGRESS GATEWAY (KONG)                                       -->
+  <!-- ========================================================================= -->
+  <g transform="translate(420, 310)" filter="url(#card-shadow)">
+    <rect width="760" height="85" rx="14" fill="#071b30" stroke="#38bdf8" stroke-width="2.5" filter="url(#glow-cyan)"/>
+    <circle cx="45" cy="42" r="20" fill="#0284c7" opacity="0.4"/>
+    <text x="45" y="50" text-anchor="middle" font-size="22">⚡</text>
+    <text x="80" y="38" fill="#ffffff" font-size="17" font-weight="800">Kong Edge API Gateway Cluster</text>
+    <text x="80" y="58" fill="#38bdf8" font-size="12" font-weight="600">
+      TLS 1.3 Termination • Constant-Time HMAC-SHA256 • Redis Token Bucket Rate Limiter (8k TPS)
+    </text>
+    <rect x="580" y="24" width="150" height="36" rx="8" fill="#0b2444" stroke="#0ea5e9"/>
+    <text x="655" y="47" fill="#38bdf8" font-size="11" font-weight="700" text-anchor="middle">IP Whitelist + WAF</text>
+  </g>
+
+  <!-- Connectors from Gateway to Core Microservices -->
+  <path d="M 600 395 L 600 440 L 260 440 L 260 480" class="line-cyan" stroke-width="2" fill="none" marker-end="url(#m-cyan)"/>
+  <path d="M 700 395 L 700 480" class="line-purple" stroke-width="2.2" fill="none" marker-end="url(#m-purple)"/>
+  <path d="M 800 395 L 800 480" class="line-emerald" stroke-width="2.8" fill="none" marker-end="url(#m-emerald)"/>
+  <path d="M 900 395 L 900 440 L 1080 440 L 1080 480" class="line-amber" stroke-width="2" fill="none" marker-end="url(#m-amber)"/>
+  <path d="M 1000 395 L 1000 440 L 1380 440 L 1380 480" class="line-emerald" stroke-width="2" fill="none" marker-end="url(#m-emerald)"/>
+
+  <!-- ========================================================================= -->
+  <!-- TIER 3: CORE MICROSERVICES LAYER                                          -->
+  <!-- ========================================================================= -->
+  <g transform="translate(80, 480)">
+    <!-- 1. Auth & Merchant Service -->
+    <g transform="translate(40, 0)" filter="url(#card-shadow)">
+      <rect width="240" height="115" rx="12" fill="#0f172a" stroke="#38bdf8" stroke-width="1.8"/>
+      <circle cx="28" cy="28" r="12" fill="#0369a1" opacity="0.4"/>
+      <text x="28" y="33" text-anchor="middle" font-size="13">🔑</text>
+      <text x="48" y="32" fill="#ffffff" font-size="13.5" font-weight="700">Auth &amp; Merchant Service</text>
+      <text x="18" y="60" fill="#94a3b8" font-size="11">• API Key Dual-Rotation</text>
+      <text x="18" y="78" fill="#94a3b8" font-size="11">• KYB Penny Drop CPV (₹1)</text>
+      <text x="18" y="96" fill="#38bdf8" font-size="10.5" font-weight="600">Risk Tiers: T+1 / T+2 / T+3</text>
+    </g>
+
+    <!-- 2. Order Management Service -->
+    <g transform="translate(320, 0)" filter="url(#card-shadow)">
+      <rect width="240" height="115" rx="12" fill="#0f172a" stroke="#a855f7" stroke-width="1.8"/>
+      <circle cx="28" cy="28" r="12" fill="#7e22ce" opacity="0.4"/>
+      <text x="28" y="33" text-anchor="middle" font-size="13">📦</text>
+      <text x="48" y="32" fill="#ffffff" font-size="13.5" font-weight="700">Order Service</text>
+      <text x="18" y="60" fill="#94a3b8" font-size="11">• Amount Lock (BIGINT paise)</text>
+      <text x="18" y="78" fill="#94a3b8" font-size="11">• 24h Idempotency TTL</text>
+      <text x="18" y="96" fill="#c084fc" font-size="10.5" font-weight="600">Receipt Unique Partial Index</text>
+    </g>
+
+    <!-- 3. Core Payment Engine (Master Heart) -->
+    <g transform="translate(600, -10)" filter="url(#card-shadow)">
+      <rect width="280" height="135" rx="14" fill="#07231a" stroke="#10b981" stroke-width="2.5" filter="url(#glow-emerald)"/>
+      <circle cx="32" cy="32" r="14" fill="#047857" opacity="0.5"/>
+      <text x="32" y="38" text-anchor="middle" font-size="16">⚡</text>
+      <text x="56" y="36" fill="#ffffff" font-size="15" font-weight="800">Payment Engine (FSM Core)</text>
+      <text x="18" y="68" fill="#e2e8f0" font-size="11.5">• Deterministic State Transitions</text>
+      <text x="18" y="88" fill="#e2e8f0" font-size="11.5">• Redis Lua Redlock Concurrency</text>
+      <text x="18" y="108" fill="#e2e8f0" font-size="11.5">• Multi-Rail Smart Switch Routing</text>
+      <rect x="180" y="10" width="85" height="24" rx="5" fill="#064e3b" stroke="#34d399"/>
+      <text x="222" y="26" fill="#a7f3d0" font-size="10" font-weight="700" text-anchor="middle">ACTIVE</text>
+    </g>
+
+    <!-- 4. In-Line Fraud & Risk Engine -->
+    <g transform="translate(920, 0)" filter="url(#card-shadow)">
+      <rect width="240" height="115" rx="12" fill="#0f172a" stroke="#f59e0b" stroke-width="1.8"/>
+      <circle cx="28" cy="28" r="12" fill="#b45309" opacity="0.4"/>
+      <text x="28" y="33" text-anchor="middle" font-size="13">🛡️</text>
+      <text x="48" y="32" fill="#ffffff" font-size="13.5" font-weight="700">Fraud &amp; Risk Engine</text>
+      <text x="18" y="60" fill="#94a3b8" font-size="11">• Sliding Window Velocity (ZSET)</text>
+      <text x="18" y="78" fill="#94a3b8" font-size="11">• Bloom Filter VPA Screening</text>
+      <text x="18" y="96" fill="#fbbf24" font-size="10.5" font-weight="600">Sub-50ms Decision (&lt;18ms avg)</text>
+    </g>
+
+    <!-- 5. Settlement & Recon Engine -->
+    <g transform="translate(1200, 0)" filter="url(#card-shadow)">
+      <rect width="240" height="115" rx="12" fill="#0f172a" stroke="#10b981" stroke-width="1.8"/>
+      <circle cx="28" cy="28" r="12" fill="#047857" opacity="0.4"/>
+      <text x="28" y="33" text-anchor="middle" font-size="13">⚖️</text>
+      <text x="48" y="32" fill="#ffffff" font-size="13.5" font-weight="700">Settlement &amp; Recon</text>
+      <text x="18" y="60" fill="#94a3b8" font-size="11">• ISO 20022 camt.053 Parser</text>
+      <text x="18" y="78" fill="#94a3b8" font-size="11">• Nodal Escrow Invariant Check</text>
+      <text x="18" y="96" fill="#34d399" font-size="10.5" font-weight="600">EOD Batch Cutoff (23:59:59)</text>
+    </g>
+  </g>
+
+  <!-- Cross-Service Bus Flow Lines -->
+  <!-- Payment Engine <-> Risk Engine -->
+  <path d="M 960 540 L 1000 540" class="line-amber" stroke-width="2.5" marker-end="url(#m-amber)"/>
+
+  <!-- ========================================================================= -->
+  <!-- TIER 4: EVENT STREAMING & ASYNCHRONOUS BUS (KAFKA & REDIS)                -->
+  <!-- ========================================================================= -->
+  <g transform="translate(80, 680)">
+    <!-- Kafka Cluster Box -->
+    <g transform="translate(40, 0)" filter="url(#card-shadow)">
+      <rect width="660" height="110" rx="12" fill="#140b24" stroke="#a855f7" stroke-width="2" filter="url(#glow-purple)"/>
+      <circle cx="35" cy="30" r="14" fill="#7e22ce" opacity="0.5"/>
+      <text x="35" y="36" text-anchor="middle" font-size="16">🔄</text>
+      <text x="60" y="35" fill="#ffffff" font-size="15" font-weight="800">Apache Kafka Distributed Event Streaming Bus</text>
+      
+      <!-- Topic Chips -->
+      <g transform="translate(20, 55)">
+        <rect width="180" height="35" rx="6" fill="#0f172a" stroke="#8b5cf6"/>
+        <text x="90" y="22" fill="#c084fc" font-size="11" font-weight="700" text-anchor="middle">topic: payment.captured</text>
+      </g>
+      <g transform="translate(220, 55)">
+        <rect width="180" height="35" rx="6" fill="#0f172a" stroke="#8b5cf6"/>
+        <text x="90" y="22" fill="#c084fc" font-size="11" font-weight="700" text-anchor="middle">topic: webhook.dispatch</text>
+      </g>
+      <g transform="translate(420, 55)">
+        <rect width="200" height="35" rx="6" fill="#0f172a" stroke="#f43f5e"/>
+        <text x="100" y="22" fill="#fb7185" font-size="11" font-weight="700" text-anchor="middle">topic: refund.payouts (DLQ)</text>
+      </g>
+    </g>
+
+    <!-- Redis Cluster Box -->
+    <g transform="translate(740, 0)" filter="url(#card-shadow)">
+      <rect width="660" height="110" rx="12" fill="#1f1013" stroke="#f43f5e" stroke-width="2" filter="url(#glow-amber)"/>
+      <circle cx="35" cy="30" r="14" fill="#be123c" opacity="0.5"/>
+      <text x="35" y="36" text-anchor="middle" font-size="16">⚡</text>
+      <text x="60" y="35" fill="#ffffff" font-size="15" font-weight="800">Redis Enterprise In-Memory Cluster</text>
+
+      <!-- Key Stores -->
+      <g transform="translate(20, 55)">
+        <rect width="180" height="35" rx="6" fill="#0f172a" stroke="#ef4444"/>
+        <text x="90" y="22" fill="#f87171" font-size="11" font-weight="700" text-anchor="middle">SETNX Distributed Mutex</text>
+      </g>
+      <g transform="translate(220, 55)">
+        <rect width="180" height="35" rx="6" fill="#0f172a" stroke="#ef4444"/>
+        <text x="90" y="22" fill="#f87171" font-size="11" font-weight="700" text-anchor="middle">Sliding Window ZSET</text>
+      </g>
+      <g transform="translate(420, 55)">
+        <rect width="200" height="35" rx="6" fill="#0f172a" stroke="#ef4444"/>
+        <text x="100" y="22" fill="#f87171" font-size="11" font-weight="700" text-anchor="middle">Idempotency Key (24h TTL)</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Connectors from Services down to Kafka and Redis -->
+  <path d="M 740 605 L 740 650 L 450 650 L 450 680" class="line-purple" stroke-width="2.5" fill="none" marker-end="url(#m-purple)"/>
+  <path d="M 820 605 L 820 650 L 1050 650 L 1050 680" class="line-amber" stroke-width="2.5" fill="none" marker-end="url(#m-amber)"/>
+
+  <!-- ========================================================================= -->
+  <!-- TIER 5: PERSISTENCE & BANKING CONNECTIVITY                                 -->
+  <!-- ========================================================================= -->
+  <g transform="translate(80, 860)">
+    <!-- PostgreSQL & PgBouncer Database Tier -->
+    <g transform="translate(40, 0)" filter="url(#card-shadow)">
+      <rect width="660" height="230" rx="14" fill="#0b172a" stroke="#0284c7" stroke-width="2"/>
+      <circle cx="35" cy="32" r="15" fill="#0369a1" opacity="0.5"/>
+      <text x="35" y="39" text-anchor="middle" font-size="16">🗄️</text>
+      <text x="62" y="38" fill="#ffffff" font-size="15" font-weight="800">PostgreSQL 16 Multi-AZ Master / Replica Tier</text>
+
+      <!-- PgBouncer Connection Pooler -->
+      <g transform="translate(20, 60)">
+        <rect width="620" height="42" rx="8" fill="#071b30" stroke="#38bdf8"/>
+        <text x="20" y="26" fill="#38bdf8" font-size="12" font-weight="700">PgBouncer Transaction Pooler</text>
+        <text x="350" y="26" fill="#94a3b8" font-size="11">Max 10,000 Client Conns → 120 Pooled Server Conns</text>
+      </g>
+
+      <!-- Partitioned Tables Grid -->
+      <g transform="translate(20, 115)">
+        <rect width="295" height="95" rx="8" fill="#0f172a" stroke="#1e293b"/>
+        <text x="15" y="24" fill="#38bdf8" font-size="12" font-weight="700">Master Partitioned Tables</text>
+        <text x="15" y="44" fill="#94a3b8" font-size="10.5">• payments (Monthly Range on created_at)</text>
+        <text x="15" y="62" fill="#94a3b8" font-size="10.5">• orders (Indexed on merchant_id + receipt)</text>
+        <text x="15" y="80" fill="#94a3b8" font-size="10.5">• settlement_batches (Nodal Ledger)</text>
+      </g>
+
+      <g transform="translate(345, 115)">
+        <rect width="295" height="95" rx="8" fill="#0f172a" stroke="#1e293b"/>
+        <text x="15" y="24" fill="#10b981" font-size="12" font-weight="700">Replication &amp; HA SLA</text>
+        <text x="15" y="44" fill="#94a3b8" font-size="10.5">• Sync Streaming Replication to AZ-2</text>
+        <text x="15" y="62" fill="#94a3b8" font-size="10.5">• Read-Replicas dedicated to 3-Way Recon</text>
+        <text x="15" y="80" fill="#10b981" font-size="10.5" font-weight="600">• Zero-Data-Loss RPO = 0 Guarantee</text>
+      </g>
+    </g>
+
+    <!-- External Banking Rails Direct Connect -->
+    <g transform="translate(740, 0)" filter="url(#card-shadow)">
+      <rect width="660" height="230" rx="14" fill="#07201c" stroke="#10b981" stroke-width="2" filter="url(#glow-emerald)"/>
+      <circle cx="35" cy="32" r="15" fill="#047857" opacity="0.5"/>
+      <text x="35" y="39" text-anchor="middle" font-size="16">🏛️</text>
+      <text x="62" y="38" fill="#ffffff" font-size="15" font-weight="800">External Banking &amp; Switch Direct Connect</text>
+
+      <!-- Bank Rails -->
+      <g transform="translate(20, 65)">
+        <!-- NPCI UPI Switch -->
+        <rect width="190" height="70" rx="8" fill="#0f172a" stroke="#10b981"/>
+        <text x="15" y="25" fill="#34d399" font-size="12" font-weight="700">NPCI UPI Switch</text>
+        <text x="15" y="44" fill="#94a3b8" font-size="10">ISO 20022 pacs.008</text>
+        <text x="15" y="60" fill="#38bdf8" font-size="9.5" font-weight="600">24x7 Real-Time Rail</text>
+      </g>
+
+      <g transform="translate(230, 65)">
+        <!-- Card Network Directory -->
+        <rect width="190" height="70" rx="8" fill="#0f172a" stroke="#a855f7"/>
+        <text x="15" y="25" fill="#c084fc" font-size="12" font-weight="700">Card Scheme DS</text>
+        <text x="15" y="44" fill="#94a3b8" font-size="10">Visa / Mastercard / RuPay</text>
+        <text x="15" y="60" fill="#a855f7" font-size="9.5" font-weight="600">3DS 2.0 Auth + Capture</text>
+      </g>
+
+      <g transform="translate(440, 65)">
+        <!-- Core Banking CBS -->
+        <rect width="200" height="70" rx="8" fill="#0f172a" stroke="#f59e0b"/>
+        <text x="15" y="25" fill="#fbbf24" font-size="12" font-weight="700">Bank CBS (50+ Banks)</text>
+        <text x="15" y="44" fill="#94a3b8" font-size="10">mTLS + SFTP Batch</text>
+        <text x="15" y="60" fill="#fbbf24" font-size="9.5" font-weight="600">Net Banking &amp; Escrow NEFT</text>
+      </g>
+
+      <!-- Bottom Security Enclave -->
+      <g transform="translate(20, 150)">
+        <rect width="620" height="60" rx="8" fill="#091424" stroke="#1e293b"/>
+        <text x="20" y="26" fill="#38bdf8" font-size="11.5" font-weight="700">Dedicated Hardware Security Module (HSM) Enclave</text>
+        <text x="20" y="45" fill="#94a3b8" font-size="10.5">
+          FIPS 140-2 Level 3 • AES-256-GCM Envelope Keys • Zero Plaintext PAN Storage in DB Tier
+        </text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Connectors between Persistence and Banking -->
+  <path d="M 400 790 L 400 860" class="line-purple" stroke-width="2.5" fill="none" marker-end="url(#m-purple)"/>
+  <path d="M 1100 790 L 1100 860" class="line-emerald" stroke-width="2.5" fill="none" marker-end="url(#m-emerald)"/>
+
+</svg>

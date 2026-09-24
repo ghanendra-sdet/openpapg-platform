@@ -5,14 +5,26 @@ complete, self-contained research guide *and* the actual codebase that follows i
 
 ## Start Here
 
-**[`docs/GUIDE.md`](docs/GUIDE.md)** — the complete, single-file, zero-to-builder PAPG guide.
-Money movement fundamentals, the Indian payment ecosystem, PAPG architecture, the full payment
-lifecycle and state machine, every product module, a complete technology stack blueprint, DevOps,
-QA/SDET strategy, security, reliability, performance engineering, database/ledger design,
-settlement, reconciliation, ISO 20022, API and frontend design, a 12-phase development roadmap,
-team structure, a sample architecture, 20 real-world failure scenarios, a full test case library,
-glossary, and a project-building track — written so a non-technical beginner and a junior
-developer can both follow it end to end, in order, without needing any other document.
+**The complete, zero-to-builder PAPG guide** — 29 parts covering money movement fundamentals, the
+Indian payment ecosystem (RBI, NPCI, UPI, IMPS, NEFT, RTGS, PSP Banks, TPAPs, TSPs), PAPG
+architecture, the full payment lifecycle and state machine, every product module, a complete
+technology stack blueprint, DevOps, QA/SDET strategy, security, reliability & observability,
+performance engineering, database/ledger design, settlement, reconciliation, ISO 20022, API and
+frontend design, a 12-phase development roadmap, team structure, a sample architecture, 20
+real-world failure scenarios, a full test case library, glossary, and a project-building track —
+written so a non-technical beginner and a junior developer can both follow it end to end. Indian
+context and ₹ throughout, animated diagrams for the key flows, light/dark mode.
+
+Two ways to read it:
+
+- **As a browsable site, with per-page navigation** (Previous/Next links, sidebar, search, dark
+  mode): open [`docs/index.html`](docs/index.html) via a local static server —
+  ```bash
+  cd docs && python3 -m http.server 4750
+  # then open http://localhost:4750 in a browser
+  ```
+- **As one single file** (good for full-text search, grepping, or offline reading):
+  [`docs/GUIDE.md`](docs/GUIDE.md) — identical content, no navigation needed.
 
 Everything in this repo — the schema, the API design, the roadmap phase we're on — follows that
 guide directly. Read **Part 20 (Development Roadmap)** and **Part 29 (Project-Building Track)**

@@ -1,0 +1,130 @@
+# PART 4 — The Complete Payment Lifecycle
+
+## 4.1 The Full Chain, End to End
+
+```text
+Customer
+   ↓  (clicks "Pay")
+Merchant Website/App
+   ↓
+Frontend (checkout UI)
+   ↓
+Backend (merchant's server creates an Order)
+   ↓
+Payment Gateway (captures & encrypts payment details, routes the request)
+   ↓
+Payment Aggregator (accepts the funds into the nodal account)
+   ↓
+Payment Method Rail (UPI / Card Network / Net Banking / Wallet)
+   ↓
+Payment Network / Switch (NPCI, Visa, Mastercard, or the bank's own systems)
+   ↓
+Issuer (customer's bank — authenticates & debits)
+   ↓
+Response travels back up the same chain
+   ↓
+Webhook (PAPG notifies the merchant's backend asynchronously)
+   ↓
+Transaction State is updated (SUCCESS / FAILED / PENDING)
+   ↓
+Ledger entry recorded
+   ↓
+Settlement (later, in a batch)
+   ↓
+Reconciliation (later, verifying it all matches)
+   ↓
+Merchant sees the money in their real bank account
+```
+
+<div class="diagram-block">
+  <img src="../assets/images/pg_e2e_sequence_and_state_machine.svg" alt="Animated end-to-end payment sequence and state diagram" loading="lazy">
+  <p class="diagram-caption">The same chain as an animated sequence flow, paired with the state machine from Part 5. <a href="../assets/images/pg_e2e_sequence_and_state_machine.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
+</div>
+
+## 4.2 Step-by-Step, Explained
+
+1. **Customer clicks "Pay."** The frontend collects the payment method choice (UPI, card, etc.).
+2. **Merchant backend creates an Order.** This records *intent*: "Customer wants to pay ₹999 for Order #1234." No money has moved yet.
+3. **Payment Gateway captures details.** The customer's UPI ID, card number, or bank choice is captured securely (ideally the PG's own hosted fields/SDK, so the merchant's own servers never see raw card numbers — this matters hugely for security, covered in Part 12).
+4. **Request is routed.** The PG picks the right adapter (UPI adapter, card-network adapter, etc.) and sends the authorization request onward.
+5. **Issuer responds.** The customer's own bank checks balance/limit, runs fraud checks, and asks for authentication (UPI PIN, OTP, biometric).
+6. **Response flows back.** Success, failure, or "still processing" flows back up through the network, the PG, and to the merchant.
+7. **Webhook fires.** Because the customer's browser/app might already be closed by the time final confirmation arrives, the PAPG also sends a separate, asynchronous **webhook** — a server-to-server notification — to the merchant's backend, so the merchant's systems find out even if the customer never sees the final screen.
+8. **State is recorded.** The transaction's status is written to the database as one of a small set of allowed values (Part 5 covers this precisely).
+9. **Ledger entry is made.** A permanent, auditable record of exactly how much moved, from where, to where.
+10. **Settlement happens later**, usually the next business day, in a batch (Part 24).
+11. **Reconciliation happens after that**, comparing internal records against the bank's own records to catch any mismatch (Part 15).
+
+## 4.3 What Happens in Every Realistic Scenario
+
+For each of the following, this guide answers: **what happened → why → what the system should do → what status is stored → what the customer sees → what the merchant sees → what the backend does → what QA should verify → what should be logged.**
+
+### Successful Payment
+- **What/why:** Customer authenticated correctly, issuer approved, funds moved.
+- **System should:** Mark `SUCCESS`, fire webhook, write ledger entry.
+- **Status stored:** `SUCCESS` / `CAPTURED`.
+- **Customer sees:** Green confirmation screen.
+- **Merchant sees:** Webhook `payment.success`, order fulfilled.
+- **Backend does:** Updates order status, triggers fulfillment.
+- **QA verifies:** Correct amount, correct payment ID, webhook payload matches the actual transaction, idempotency (retrying the same request doesn't create a second charge).
+- **Logs:** Transaction ID, amount, method, timestamp, bank reference number (UTR/RRN).
+
+### Failed Payment
+- **What/why:** Issuer explicitly declined — insufficient funds, wrong PIN, fraud block, expired card.
+- **System should:** Mark `FAILED` immediately, no money should have moved, allow retry.
+- **Customer sees:** Clear failure reason where possible ("Insufficient balance") — not a generic unhelpful error.
+- **Merchant sees:** Webhook `payment.failed`.
+- **QA verifies:** No ledger entry was created for a failed payment; the specific decline reason is preserved for support/debugging.
+
+### Pending Payment
+- **What/why:** The PAPG sent the request, but hasn't received a definitive answer yet — the bank is slow, or the network is congested.
+- **System should:** Mark `PENDING`, **never assume success or failure**, and actively poll or wait for a delayed callback to resolve it.
+- **Customer sees:** "Processing, please wait" — not stuck forever; a defined timeout should eventually resolve this one way or another.
+- **QA verifies:** The system has an actual resolution mechanism (polling job, reconciliation-based cleanup) for pending transactions — not just a status that silently never updates.
+
+### Timeout
+- **What/why:** No response arrived within the expected time window at all.
+- **System should:** Treat as `PENDING`, not `FAILED` — a timeout means "unknown," not "no."
+- **QA verifies:** The system does **not** silently mark a timed-out payment as failed and let the merchant re-charge the customer, risking a double debit.
+
+### Customer Debited but Merchant Not Updated
+- **What happened:** The bank successfully debited the customer, but the confirmation message back to the PAPG was lost (network drop, server crash, webhook delivery failure).
+- **Why this is dangerous:** From the merchant's point of view, nothing happened — but the customer's money is genuinely gone.
+- **System should:** Detect this via reconciliation (comparing the bank's settlement file against internal records) and auto-resolve it — either complete the order or trigger an automatic refund.
+- **QA verifies:** Simulate exactly this by intentionally dropping a webhook in a test environment and confirming reconciliation catches and fixes it.
+
+### Merchant Updated but Bank Response Delayed
+- **What happened:** The PAPG's own systems marked success optimistically (rare, and usually a design flaw) or received an early, unconfirmed signal.
+- **System should:** Never mark success without an authoritative bank/network confirmation. If this pattern exists in a design, it is a bug, not a feature.
+
+### Duplicate Request
+- **What happened:** The customer double-clicked "Pay," or the merchant's app retried a network call that actually succeeded the first time.
+- **System should:** Recognize the duplicate using an **idempotency key** (explained fully in Part 9) and return the *original* result instead of processing a second charge.
+- **QA verifies:** Sending the exact same payment request twice results in exactly one charge, not two.
+
+### Duplicate Callback
+- **What happened:** The bank/network sends the same success notification twice (common — most payment networks guarantee "at-least-once" delivery, not "exactly-once").
+- **System should:** Recognize the duplicate by transaction ID and safely ignore the repeat — never apply the same ledger credit twice.
+
+### Retry
+- **What happened:** A previous attempt failed or timed out, and the system (or the customer) tries again.
+- **System should:** Use the same idempotency key logic so retries are always safe.
+
+### Reversal
+- **What happened:** An authorized-but-not-yet-captured payment (common with cards) is cancelled before completion.
+- **System should:** Release the customer's held funds back — no money should have permanently moved.
+
+### Refund (Partial and Full)
+- **What happened:** A *completed* payment is being returned, in full or in part.
+- **System should:** Create a new, linked ledger entry (never delete or edit the original transaction — financial records must be immutable, covered in Part 21), send funds back via the original payment method, notify both parties.
+- **QA verifies:** A partial refund cannot exceed the original amount; multiple partial refunds sum correctly; refunded amount is excluded from future settlement to the merchant.
+
+### Settlement Failure
+- **What happened:** The scheduled transfer of net funds to the merchant's bank account itself fails (wrong account details, bank system down).
+- **System should:** Retry with alerting, never silently drop the merchant's payout, provide visibility into failed settlement batches.
+
+### Reconciliation Mismatch
+- **What happened:** Internal records and the bank's own records disagree on some transaction.
+- **System should:** Flag it for investigation automatically rather than either ignoring it or blindly trusting one source over the other. Covered fully in Part 15.
+
+---

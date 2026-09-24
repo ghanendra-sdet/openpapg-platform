@@ -1,0 +1,511 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1200" width="100%" height="100%" font-family="Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <!-- Background Grid Pattern -->
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.75" stroke-opacity="0.4"/>
+      <circle cx="40" cy="40" r="1" fill="#334155" fill-opacity="0.5"/>
+    </pattern>
+
+    <!-- Glowing Filters -->
+    <filter id="glow-cyan" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="glow-emerald" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="glow-purple" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="glow-amber" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <filter id="card-shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000000" flood-opacity="0.6"/>
+    </filter>
+
+    <!-- Gradients -->
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#030712"/>
+      <stop offset="50%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+
+    <linearGradient id="header-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#c084fc"/>
+    </linearGradient>
+
+    <linearGradient id="card-grad-1" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+
+    <!-- Arrow Markers -->
+    <marker id="arr-cyan" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arr-purple" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#a855f7"/>
+    </marker>
+    <marker id="arr-emerald" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#10b981"/>
+    </marker>
+    <marker id="arr-amber" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arr-rose" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="#f43f5e"/>
+    </marker>
+
+    <!-- Embedded High-Performance CSS Animations -->
+    <style><![CDATA[
+      /* Pulse & Beam Flow Animations */
+      @keyframes dash-flow {
+        0% { stroke-dashoffset: 60; }
+        100% { stroke-dashoffset: 0; }
+      }
+
+      @keyframes packet-pulse {
+        0%, 100% { transform: scale(1); opacity: 0.9; }
+        50% { transform: scale(1.4); opacity: 1; filter: drop-shadow(0 0 8px currentColor); }
+      }
+
+      @keyframes badge-pulse {
+        0%, 100% { opacity: 0.6; }
+        50% { opacity: 1; filter: drop-shadow(0 0 6px #10b981); }
+      }
+
+      @keyframes scanline {
+        0% { transform: translateY(0); opacity: 0.1; }
+        50% { opacity: 0.3; }
+        100% { transform: translateY(1200px); opacity: 0.1; }
+      }
+
+      .pulse-line-cyan {
+        stroke: #38bdf8;
+        stroke-dasharray: 8 6;
+        animation: dash-flow 1.5s linear infinite;
+      }
+
+      .pulse-line-purple {
+        stroke: #a855f7;
+        stroke-dasharray: 8 6;
+        animation: dash-flow 1.5s linear infinite;
+      }
+
+      .pulse-line-emerald {
+        stroke: #10b981;
+        stroke-dasharray: 8 6;
+        animation: dash-flow 1.5s linear infinite;
+      }
+
+      .pulse-line-amber {
+        stroke: #f59e0b;
+        stroke-dasharray: 8 6;
+        animation: dash-flow 1.5s linear infinite;
+      }
+
+      .pulse-line-rose {
+        stroke: #f43f5e;
+        stroke-dasharray: 8 6;
+        animation: dash-flow 1.5s linear infinite;
+      }
+
+      .status-dot-active {
+        animation: badge-pulse 2s ease-in-out infinite;
+      }
+
+      .state-node {
+        transition: transform 0.2s ease, filter 0.2s ease;
+      }
+
+      .state-node:hover {
+        transform: translateY(-2px);
+        filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.4));
+      }
+
+      .lifeline-glow {
+        stroke-opacity: 0.4;
+      }
+    ]]></style>
+  </defs>
+
+  <!-- Deep Dark Enterprise Canvas Background -->
+  <rect width="1600" height="1200" fill="url(#bg-grad)"/>
+  <rect width="1600" height="1200" fill="url(#grid)"/>
+
+  <!-- Ambient Light Orbs -->
+  <circle cx="200" cy="150" r="180" fill="#0284c7" opacity="0.08" filter="blur(80px)"/>
+  <circle cx="800" cy="300" r="250" fill="#8b5cf6" opacity="0.06" filter="blur(100px)"/>
+  <circle cx="1400" cy="200" r="200" fill="#10b981" opacity="0.07" filter="blur(90px)"/>
+  <circle cx="800" cy="1000" r="300" fill="#0ea5e9" opacity="0.07" filter="blur(100px)"/>
+
+  <!-- ========================================================================= -->
+  <!-- TOP HEADER / BRANDING BANNER                                              -->
+  <!-- ========================================================================= -->
+  <g transform="translate(80, 40)">
+    <!-- Brand Badges -->
+    <rect x="0" y="0" width="1440" height="90" rx="14" fill="#0b1329" stroke="#1e293b" stroke-width="1.5" filter="url(#card-shadow)"/>
+    
+    <!-- Title and Subtitle -->
+    <text x="35" y="42" fill="url(#header-grad)" font-size="24" font-weight="800" letter-spacing="-0.02em">
+      ENTERPRISE PAYMENT GATEWAY &amp; AGGREGATOR (PA-PG)
+    </text>
+    <text x="35" y="68" fill="#94a3b8" font-size="13" font-weight="500">
+      Enterprise End-to-End Sequence Lifecycle, Distributed State Machine &amp; Multi-Rail Core Banking Topology
+    </text>
+
+    <!-- Top-Right Live Health & Compliance Badges -->
+    <g transform="translate(980, 24)">
+      <rect x="0" y="0" width="130" height="38" rx="8" fill="#0f172a" stroke="#10b981" stroke-width="1.2"/>
+      <circle cx="18" cy="19" r="4.5" fill="#10b981" class="status-dot-active"/>
+      <text x="30" y="18" fill="#f8fafc" font-size="11" font-weight="700">UPI 2.0 / 3DS 2.0</text>
+      <text x="30" y="30" fill="#10b981" font-size="9" font-weight="600">p99 &lt; 50ms (OK)</text>
+    </g>
+
+    <g transform="translate(1125, 24)">
+      <rect x="0" y="0" width="140" height="38" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2"/>
+      <circle cx="18" cy="19" r="4.5" fill="#38bdf8" class="status-dot-active"/>
+      <text x="30" y="18" fill="#f8fafc" font-size="11" font-weight="700">RBI PA Compliant</text>
+      <text x="30" y="30" fill="#38bdf8" font-size="9" font-weight="600">₹25Cr Nodal Escrow</text>
+    </g>
+
+    <g transform="translate(1280, 24)">
+      <rect x="0" y="0" width="130" height="38" rx="8" fill="#0f172a" stroke="#a855f7" stroke-width="1.2"/>
+      <circle cx="18" cy="19" r="4.5" fill="#a855f7" class="status-dot-active"/>
+      <text x="30" y="18" fill="#f8fafc" font-size="11" font-weight="700">PCI-DSS v4.0</text>
+      <text x="30" y="30" fill="#a855f7" font-size="9" font-weight="600">Level 1 CoFT Vault</text>
+    </g>
+  </g>
+
+  <!-- ========================================================================= -->
+  <!-- LIFELINE SWINLANES (VERTICAL INFRASTRUCTURE CHANNELS)                      -->
+  <!-- ========================================================================= -->
+  <!-- Column X Coordinates:
+       1. Customer (Payer)       : X = 160
+       2. Merchant App & Server  : X = 460
+       3. Gateway Core Engine : X = 800
+       4. Acquirer / Processor   : X = 1140
+       5. Issuing Bank (CBS/ACS) : X = 1440
+  -->
+
+  <!-- Lifeline Tracks -->
+  <g stroke-width="2" stroke-dasharray="4 4" opacity="0.6">
+    <line x1="160" y1="210" x2="160" y2="880" stroke="#0284c7" class="lifeline-glow"/>
+    <line x1="460" y1="210" x2="460" y2="880" stroke="#8b5cf6" class="lifeline-glow"/>
+    <line x1="800" y1="210" x2="800" y2="880" stroke="#10b981" stroke-width="2.5" class="lifeline-glow"/>
+    <line x1="1140" y1="210" x2="1140" y2="880" stroke="#f59e0b" class="lifeline-glow"/>
+    <line x1="1440" y1="210" x2="1440" y2="880" stroke="#f43f5e" class="lifeline-glow"/>
+  </g>
+
+  <!-- Actor Header Cards -->
+  <!-- 1. Customer -->
+  <g transform="translate(60, 155)" filter="url(#card-shadow)">
+    <rect width="200" height="60" rx="10" fill="url(#card-grad-1)" stroke="#38bdf8" stroke-width="1.8"/>
+    <circle cx="35" cy="30" r="16" fill="#0369a1" opacity="0.4"/>
+    <text x="35" y="36" text-anchor="middle" font-size="18">👤</text>
+    <text x="65" y="27" fill="#f8fafc" font-size="14" font-weight="700">Customer (Payer)</text>
+    <text x="65" y="45" fill="#38bdf8" font-size="10.5" font-weight="600">Mobile / VPA / Cardholder</text>
+  </g>
+
+  <!-- 2. Merchant -->
+  <g transform="translate(360, 155)" filter="url(#card-shadow)">
+    <rect width="200" height="60" rx="10" fill="url(#card-grad-1)" stroke="#a855f7" stroke-width="1.8"/>
+    <circle cx="35" cy="30" r="16" fill="#7e22ce" opacity="0.4"/>
+    <text x="35" y="36" text-anchor="middle" font-size="18">🏬</text>
+    <text x="65" y="27" fill="#f8fafc" font-size="14" font-weight="700">Merchant Server</text>
+    <text x="65" y="45" fill="#a855f7" font-size="10.5" font-weight="600">E-Commerce / SDK / Portal</text>
+  </g>
+
+  <!-- 3. Gateway Core Engine -->
+  <g transform="translate(680, 150)" filter="url(#card-shadow)">
+    <rect width="240" height="68" rx="12" fill="#091e3a" stroke="#10b981" stroke-width="2.5" filter="url(#glow-emerald)"/>
+    <circle cx="40" cy="34" r="18" fill="#047857" opacity="0.5"/>
+    <text x="40" y="41" text-anchor="middle" font-size="20">⚡</text>
+    <text x="70" y="30" fill="#ffffff" font-size="15" font-weight="800">Gateway Core</text>
+    <text x="70" y="49" fill="#34d399" font-size="11" font-weight="600">FSM + Risk &lt;50ms + Nodal Escrow</text>
+  </g>
+
+  <!-- 4. Acquirer / Switch -->
+  <g transform="translate(1025, 155)" filter="url(#card-shadow)">
+    <rect width="230" height="60" rx="10" fill="url(#card-grad-1)" stroke="#f59e0b" stroke-width="1.8"/>
+    <circle cx="35" cy="30" r="16" fill="#b45309" opacity="0.4"/>
+    <text x="35" y="36" text-anchor="middle" font-size="18">🌐</text>
+    <text x="65" y="27" fill="#f8fafc" font-size="14" font-weight="700">NPCI / Acquirer Switch</text>
+    <text x="65" y="45" fill="#fbbf24" font-size="10.5" font-weight="600">UPI Switch / Visa / RuPay</text>
+  </g>
+
+  <!-- 5. Issuing Bank -->
+  <g transform="translate(1330, 155)" filter="url(#card-shadow)">
+    <rect width="220" height="60" rx="10" fill="url(#card-grad-1)" stroke="#f43f5e" stroke-width="1.8"/>
+    <circle cx="35" cy="30" r="16" fill="#be123c" opacity="0.4"/>
+    <text x="35" y="36" text-anchor="middle" font-size="18">🏛️</text>
+    <text x="65" y="27" fill="#f8fafc" font-size="14" font-weight="700">Issuing Bank (Issuer)</text>
+    <text x="65" y="45" fill="#f43f5e" font-size="10.5" font-weight="600">HDFC / SBI CBS &amp; ACS Server</text>
+  </g>
+
+  <!-- ========================================================================= -->
+  <!-- 17 SEQUENTIAL TRANSACTION MESSAGE FLOWS (ANIMATED CHANNELS)                -->
+  <!-- ========================================================================= -->
+
+  <g font-size="11.5" font-weight="600">
+    <!-- Flow 1: Checkout Selection -->
+    <g transform="translate(0, 240)">
+      <line x1="160" y1="0" x2="460" y2="0" class="pulse-line-cyan" stroke-width="2" marker-end="url(#arr-cyan)"/>
+      <rect x="230" y="-14" width="160" height="22" rx="5" fill="#0f172a" stroke="#0284c7" stroke-width="1"/>
+      <text x="310" y="1" fill="#38bdf8" text-anchor="middle">1. Select Pay (₹2,500.00)</text>
+    </g>
+
+    <!-- Flow 2: Create Order Intent -->
+    <g transform="translate(0, 275)">
+      <line x1="460" y1="0" x2="800" y2="0" class="pulse-line-purple" stroke-width="2" marker-end="url(#arr-purple)"/>
+      <rect x="545" y="-14" width="170" height="22" rx="5" fill="#0f172a" stroke="#8b5cf6" stroke-width="1"/>
+      <text x="630" y="1" fill="#c084fc" text-anchor="middle">2. POST /v1/orders (250000 p)</text>
+    </g>
+
+    <!-- Flow 3: Session Token / Secret -->
+    <g transform="translate(0, 310)">
+      <line x1="800" y1="0" x2="460" y2="0" class="pulse-line-emerald" stroke-width="1.8" marker-end="url(#arr-emerald)"/>
+      <rect x="540" y="-14" width="180" height="22" rx="5" fill="#0f172a" stroke="#10b981" stroke-width="1"/>
+      <text x="630" y="1" fill="#34d399" text-anchor="middle">3. Session Key &amp; Order Lock</text>
+    </g>
+
+    <!-- Flow 4: Show Payment UI -->
+    <g transform="translate(0, 345)">
+      <line x1="460" y1="0" x2="160" y2="0" class="pulse-line-purple" stroke-width="1.8" marker-end="url(#arr-purple)"/>
+      <rect x="235" y="-14" width="150" height="22" rx="5" fill="#0f172a" stroke="#8b5cf6" stroke-width="1"/>
+      <text x="310" y="1" fill="#c084fc" text-anchor="middle">4. Render Hosted Checkout</text>
+    </g>
+
+    <!-- Flow 5: Customer Submits VPA / Card 3DS -->
+    <g transform="translate(0, 380)">
+      <line x1="160" y1="0" x2="800" y2="0" class="pulse-line-cyan" stroke-width="2.2" marker-end="url(#arr-cyan)"/>
+      <rect x="375" y="-14" width="210" height="22" rx="5" fill="#091e3a" stroke="#38bdf8" stroke-width="1.2" filter="url(#glow-cyan)"/>
+      <text x="480" y="1" fill="#38bdf8" text-anchor="middle">5. Auth Data (VPA / 3DS Token)</text>
+    </g>
+
+    <!-- Flow 6: In-Line Risk Screening & Auth Request -->
+    <g transform="translate(0, 415)">
+      <line x1="800" y1="0" x2="1140" y2="0" class="pulse-line-emerald" stroke-width="2" marker-end="url(#arr-emerald)"/>
+      <rect x="880" y="-14" width="180" height="22" rx="5" fill="#0f172a" stroke="#10b981" stroke-width="1"/>
+      <text x="970" y="1" fill="#34d399" text-anchor="middle">6. Risk Clear &amp; Auth Req</text>
+    </g>
+
+    <!-- Flow 7: Switch to Issuer (ISO 8583 / pacs.008) -->
+    <g transform="translate(0, 450)">
+      <line x1="1140" y1="0" x2="1440" y2="0" class="pulse-line-amber" stroke-width="2" marker-end="url(#arr-amber)"/>
+      <rect x="1215" y="-14" width="150" height="22" rx="5" fill="#0f172a" stroke="#f59e0b" stroke-width="1"/>
+      <text x="1290" y="1" fill="#fbbf24" text-anchor="middle">7. pacs.008 Debit Auth</text>
+    </g>
+
+    <!-- Flow 8: Issuer Approves & Generates UTR -->
+    <g transform="translate(0, 485)">
+      <line x1="1440" y1="0" x2="1140" y2="0" class="pulse-line-rose" stroke-width="2" marker-end="url(#arr-rose)"/>
+      <rect x="1205" y="-14" width="170" height="22" rx="5" fill="#0f172a" stroke="#f43f5e" stroke-width="1"/>
+      <text x="1290" y="1" fill="#fb7185" text-anchor="middle">8. Auth Approved + UTR</text>
+    </g>
+
+    <!-- Flow 9: Acquirer Callback to Gateway -->
+    <g transform="translate(0, 520)">
+      <line x1="1140" y1="0" x2="800" y2="0" class="pulse-line-amber" stroke-width="2" marker-end="url(#arr-amber)"/>
+      <rect x="890" y="-14" width="160" height="22" rx="5" fill="#0f172a" stroke="#f59e0b" stroke-width="1"/>
+      <text x="970" y="1" fill="#fbbf24" text-anchor="middle">9. Authorization Result</text>
+    </g>
+
+    <!-- Flow 10: Auto-Capture Request (FSM Transition) -->
+    <g transform="translate(0, 555)">
+      <line x1="800" y1="0" x2="1140" y2="0" stroke="#10b981" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arr-emerald)"/>
+      <rect x="880" y="-14" width="180" height="22" rx="5" fill="#0f172a" stroke="#10b981" stroke-width="1"/>
+      <text x="970" y="1" fill="#34d399" text-anchor="middle">10. Capture Call (Async)</text>
+    </g>
+
+    <!-- Flow 11: Capture Confirmed -->
+    <g transform="translate(0, 590)">
+      <line x1="1140" y1="0" x2="800" y2="0" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arr-amber)"/>
+      <rect x="890" y="-14" width="160" height="22" rx="5" fill="#0f172a" stroke="#f59e0b" stroke-width="1"/>
+      <text x="970" y="1" fill="#fbbf24" text-anchor="middle">11. Capture Confirmed</text>
+    </g>
+
+    <!-- Flow 12: Signed HMAC Webhook to Merchant -->
+    <g transform="translate(0, 625)">
+      <line x1="800" y1="0" x2="460" y2="0" class="pulse-line-emerald" stroke-width="2.2" marker-end="url(#arr-emerald)"/>
+      <rect x="530" y="-14" width="200" height="22" rx="5" fill="#091e3a" stroke="#10b981" stroke-width="1.2" filter="url(#glow-emerald)"/>
+      <text x="630" y="1" fill="#34d399" text-anchor="middle">12. Webhook: payment.captured</text>
+    </g>
+
+    <!-- Flow 13: Order Success Screen to Customer -->
+    <g transform="translate(0, 660)">
+      <line x1="460" y1="0" x2="160" y2="0" class="pulse-line-purple" stroke-width="1.8" marker-end="url(#arr-purple)"/>
+      <rect x="235" y="-14" width="150" height="22" rx="5" fill="#0f172a" stroke="#8b5cf6" stroke-width="1"/>
+      <text x="310" y="1" fill="#c084fc" text-anchor="middle">13. Order Confirmed 🎉</text>
+    </g>
+
+    <!-- Flow 14: EOD Settlement Batch & Recon -->
+    <g transform="translate(0, 705)">
+      <line x1="800" y1="0" x2="1440" y2="0" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arr-amber)"/>
+      <rect x="1035" y="-14" width="170" height="22" rx="5" fill="#0f172a" stroke="#f59e0b" stroke-width="1"/>
+      <text x="1120" y="1" fill="#fbbf24" text-anchor="middle">14. T+1 Settlement Batch</text>
+    </g>
+
+    <!-- Flow 15-17: Optional Refund Cycle -->
+    <g transform="translate(0, 745)">
+      <line x1="460" y1="0" x2="800" y2="0" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arr-rose)"/>
+      <rect x="550" y="-14" width="160" height="22" rx="5" fill="#0f172a" stroke="#f43f5e" stroke-width="1"/>
+      <text x="630" y="1" fill="#fb7185" text-anchor="middle">15. POST /v1/refunds</text>
+    </g>
+
+    <g transform="translate(0, 780)">
+      <line x1="800" y1="0" x2="1140" y2="0" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arr-rose)"/>
+      <rect x="895" y="-14" width="150" height="22" rx="5" fill="#0f172a" stroke="#f43f5e" stroke-width="1"/>
+      <text x="970" y="1" fill="#fb7185" text-anchor="middle">16. Disburse Refund</text>
+    </g>
+
+    <g transform="translate(0, 815)">
+      <line x1="1140" y1="0" x2="1440" y2="0" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arr-rose)"/>
+      <rect x="1215" y="-14" width="150" height="22" rx="5" fill="#0f172a" stroke="#f43f5e" stroke-width="1"/>
+      <text x="1290" y="1" fill="#fb7185" text-anchor="middle">17. Credit Cardholder</text>
+    </g>
+  </g>
+
+  <!-- ========================================================================= -->
+  <!-- BOTTOM DASHBOARD: FINITE STATE MACHINE (FSM) & INVARIANTS                 -->
+  <!-- ========================================================================= -->
+  <g transform="translate(80, 880)" filter="url(#card-shadow)">
+    <!-- Dashboard Outer Box -->
+    <rect width="1440" height="270" rx="14" fill="#091329" stroke="#1e293b" stroke-width="1.5"/>
+    
+    <!-- State Machine Title -->
+    <text x="35" y="36" fill="#f8fafc" font-size="16" font-weight="800" letter-spacing="-0.01em">
+      ⚡ CORE TRANSACTION STATE MACHINE ENGINE (DETERMINISTIC FSM)
+    </text>
+    <text x="35" y="56" fill="#64748b" font-size="11" font-weight="500">
+      Strict Invariant: Terminal States are Immutable. FAILED cannot transition to CAPTURED. Distributed Redis Lock on all mutations.
+    </text>
+
+    <!-- State Progression Nodes -->
+    <!-- 1. created -->
+    <g transform="translate(35, 80)" class="state-node">
+      <rect width="125" height="50" rx="8" fill="#0f172a" stroke="#64748b" stroke-width="1.5"/>
+      <circle cx="20" cy="25" r="5" fill="#64748b"/>
+      <text x="32" y="22" fill="#94a3b8" font-size="12" font-weight="700">created</text>
+      <text x="32" y="38" fill="#475569" font-size="9" font-weight="600">Order Locked</text>
+    </g>
+
+    <!-- Transition 1 -> 2 -->
+    <line x1="160" y1="105" x2="185" y2="105" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr-cyan)"/>
+
+    <!-- 2. requires_payment -->
+    <g transform="translate(190, 80)" class="state-node">
+      <rect width="140" height="50" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+      <circle cx="20" cy="25" r="5" fill="#38bdf8" class="status-dot-active"/>
+      <text x="32" y="22" fill="#38bdf8" font-size="11.5" font-weight="700">requires_payment</text>
+      <text x="32" y="38" fill="#0284c7" font-size="9" font-weight="600">Modal Rendered</text>
+    </g>
+
+    <!-- Transition 2 -> 3 -->
+    <line x1="330" y1="105" x2="355" y2="105" stroke="#a855f7" stroke-width="2" marker-end="url(#arr-purple)"/>
+
+    <!-- 3. processing -->
+    <g transform="translate(360, 80)" class="state-node">
+      <rect width="130" height="50" rx="8" fill="#0f172a" stroke="#a855f7" stroke-width="1.5"/>
+      <circle cx="20" cy="25" r="5" fill="#a855f7" class="status-dot-active"/>
+      <text x="32" y="22" fill="#c084fc" font-size="12" font-weight="700">processing</text>
+      <text x="32" y="38" fill="#9333ea" font-size="9" font-weight="600">Risk &amp; Bank In-Flight</text>
+    </g>
+
+    <!-- Transition 3 -> 4 -->
+    <line x1="490" y1="105" x2="515" y2="105" stroke="#fbbf24" stroke-width="2" marker-end="url(#arr-amber)"/>
+
+    <!-- 4. authorized -->
+    <g transform="translate(520, 80)" class="state-node">
+      <rect width="130" height="50" rx="8" fill="#0f172a" stroke="#fbbf24" stroke-width="1.5"/>
+      <circle cx="20" cy="25" r="5" fill="#fbbf24" class="status-dot-active"/>
+      <text x="32" y="22" fill="#fbbf24" font-size="12" font-weight="700">authorized</text>
+      <text x="32" y="38" fill="#d97706" font-size="9" font-weight="600">3DS Auth Approved</text>
+    </g>
+
+    <!-- Transition 4 -> 5 -->
+    <line x1="650" y1="105" x2="675" y2="105" stroke="#10b981" stroke-width="2.5" marker-end="url(#arr-emerald)"/>
+
+    <!-- 5. captured (Master Milestone) -->
+    <g transform="translate(680, 75)" class="state-node" filter="url(#glow-emerald)">
+      <rect width="140" height="60" rx="10" fill="#064e3b" stroke="#10b981" stroke-width="2.5"/>
+      <circle cx="22" cy="30" r="6" fill="#34d399" class="status-dot-active"/>
+      <text x="35" y="26" fill="#ffffff" font-size="13" font-weight="800">captured</text>
+      <text x="35" y="44" fill="#a7f3d0" font-size="9.5" font-weight="700">SUCCESS / UTR Set</text>
+    </g>
+
+    <!-- Transition 5 -> 6 -->
+    <line x1="820" y1="105" x2="845" y2="105" stroke="#10b981" stroke-width="2" marker-end="url(#arr-emerald)"/>
+
+    <!-- 6. settled -->
+    <g transform="translate(850, 80)" class="state-node">
+      <rect width="125" height="50" rx="8" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>
+      <circle cx="20" cy="25" r="5" fill="#10b981"/>
+      <text x="32" y="22" fill="#34d399" font-size="12" font-weight="700">settled</text>
+      <text x="32" y="38" fill="#059669" font-size="9" font-weight="600">Nodal Payout Done</text>
+    </g>
+
+    <!-- Failure / Exception Side Branches -->
+    <!-- 7. failed -->
+    <g transform="translate(1010, 80)" class="state-node">
+      <rect width="125" height="50" rx="8" fill="#1f1315" stroke="#ef4444" stroke-width="1.5"/>
+      <circle cx="20" cy="25" r="5" fill="#ef4444"/>
+      <text x="32" y="22" fill="#f87171" font-size="12" font-weight="700">failed</text>
+      <text x="32" y="38" fill="#b91c1c" font-size="9" font-weight="600">Declined / Timeout</text>
+    </g>
+
+    <!-- 8. refunded -->
+    <g transform="translate(1155, 80)" class="state-node">
+      <rect width="125" height="50" rx="8" fill="#1a102f" stroke="#c084fc" stroke-width="1.5"/>
+      <circle cx="20" cy="25" r="5" fill="#c084fc"/>
+      <text x="32" y="22" fill="#d8b4fe" font-size="12" font-weight="700">refunded</text>
+      <text x="32" y="38" fill="#9333ea" font-size="9" font-weight="600">Disbursed to Payer</text>
+    </g>
+
+    <!-- 9. disputed -->
+    <g transform="translate(1300, 80)" class="state-node">
+      <rect width="115" height="50" rx="8" fill="#241407" stroke="#f97316" stroke-width="1.5"/>
+      <circle cx="18" cy="25" r="5" fill="#f97316"/>
+      <text x="30" y="22" fill="#fb923c" font-size="12" font-weight="700">disputed</text>
+      <text x="30" y="38" fill="#c2410c" font-size="9" font-weight="600">Chargeback Hold</text>
+    </g>
+
+    <!-- Exception Path Connectors -->
+    <path d="M 425 130 C 425 170, 1070 170, 1070 135" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arr-rose)"/>
+    <text x="750" y="166" fill="#ef4444" font-size="10" font-weight="600" text-anchor="middle">Bank Decline / User Cancel / 3DS Fail</text>
+
+    <path d="M 750 135 C 750 195, 1215 195, 1215 135" fill="none" stroke="#a855f7" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#arr-purple)"/>
+    <text x="980" y="200" fill="#c084fc" font-size="10" font-weight="600" text-anchor="middle">Full / Partial Refund Dispatched (pacs.004 / IMPS Payout)</text>
+
+    <!-- Bottom Metadata / SLA Summary Footer -->
+    <g transform="translate(35, 220)">
+      <rect width="1380" height="34" rx="6" fill="#0b172a" stroke="#1e293b" stroke-width="1"/>
+      <text x="20" y="21" fill="#94a3b8" font-size="11" font-weight="500">
+        <tspan fill="#38bdf8" font-weight="700">⚡ Engine Spec:</tspan> Dual-Callback Race Resolved via Redis SETNX Mutex Lock • <tspan fill="#10b981" font-weight="700">Recon Engine:</tspan> ISO 20022 camt.053 EOD 3-Way Match • <tspan fill="#fbbf24" font-weight="700">Arithmetic:</tspan> Strictly Integer Paise (BIGINT)
+      </text>
+    </g>
+  </g>
+
+</svg>

@@ -12,16 +12,16 @@ This is one long document instead of many small ones, on purpose — so you neve
 
 You do **not** need to read it top to bottom in one sitting. Read Part 1 and Part 2 first no matter who you are — everything after depends on them. After that:
 
-| If you are... | Read these parts first |
+| If you are... | Read these parts, in this order |
 |---|---|
-| A complete beginner, no tech background | Parts 1–6, then the Glossary (Part 27) whenever you hit an unfamiliar word |
-| A QA / SDET | Parts 1–6, then Parts 15–17 (Reliability/Observability skip), then Parts 18–19 (QA Strategy, Test Case Library), Part 8 (Failure Scenarios) |
-| A junior/mid developer who wants to build this | Parts 1–14 in order, then Part 9 (Tech Stack), Part 20 (API Design), Part 21 (Database & Ledger), then Part 22 (Development Roadmap) |
-| An architect / engineering lead | Skim Parts 1–8, then focus on Parts 9–17 (Tech Stack through Observability) and Part 25 (Sample Architecture) |
-| A product/business person | Parts 1–8, Part 24 (Settlement math), Part 26 (Team Structure), skip the deep tech parts |
-| Someone who wants to actually launch a PAPG startup | Read everything, but pay special attention to Part 29 (Project-Building Track) and the repeated **"Prototype vs. Production"** warnings throughout |
+| A complete beginner, no tech background | 1 → 6, then the Glossary (**26**) whenever you hit an unfamiliar word |
+| A QA / SDET | 1 → 6, then **11** (QA/SDET Strategy) → **25** (Test Case Library) → **8** (Failure Scenarios) → **13** (Reliability & Observability) |
+| A junior/mid developer who wants to build this | 1 → 14 in order (covers fundamentals through performance, including the **9** Tech Stack blueprint), then **18** (API Design) → **21** (Database & Ledger) → **20** (Development Roadmap) |
+| An architect / engineering lead | Skim 1 → 8, then **9 → 17** (Tech Stack through ISO 20022) and **24** (Sample Architecture) |
+| A product/business person | 1 → 8, then **16** (Settlement math) → **22** (Team Structure) — skip the deep tech parts |
+| Someone who wants to actually launch a PAPG startup | Read everything, but pay special attention to **29** (Project-Building Track) and the repeated **"Prototype vs. Production"** warnings throughout |
 
-Every technical term is explained in plain language the first time it's used. If you forget one later, **Part 27 (Glossary)** has every term defined four ways: simple meaning, technical meaning, a real example, and where it's used in this guide.
+Every technical term is explained in plain language the first time it's used. If you forget one later, **Part 26 (Glossary)** has every term defined four ways: simple meaning, technical meaning, a real example, and where it's used in this guide.
 
 Every fact in this guide is labeled so you know how much to trust it:
 
@@ -151,6 +151,36 @@ This part is India-specific on purpose, because a PAPG platform built for India 
 
 The single most important distinction in this whole table: **PG is a technical role. PA is a regulatory, licensed role.** Confusing the two is the single most common mistake newcomers to this domain make — and it's exactly what Part 3 exists to permanently fix.
 
+<div class="diagram-block">
+  <img src="assets/images/fintech_7_participants_ecosystem_animated.svg" alt="Animated diagram of the payment ecosystem participants - customer, merchant, PG, PA, network, issuer, acquirer" loading="lazy">
+  <p class="diagram-caption">The participants from the table above, shown as one connected flow.</p>
+</div>
+
+## 2.4 The Hidden Layer Inside UPI: PSP Banks, TPAPs, and TSPs
+
+The responsibility table above is enough to build a mental model, but UPI specifically has one more layer that trips up almost every newcomer to this domain, because two very different kinds of company both look like "the UPI app" from a customer's point of view.
+
+**The problem:** when a customer pays using Google Pay or PhonePe, is Google or PhonePe a bank? No — neither of them is a licensed bank. So how are they allowed to move money at all?
+
+| Term | What It Actually Is | Real Example |
+|---|---|---|
+| **PSP Bank** (Payment Service Provider Bank) | A licensed bank that has its own direct technical connection to NPCI's UPI switch, and is authorized to issue Virtual Payment Addresses (VPAs). | A bank acting as the UPI handle-issuing partner behind a consumer app |
+| **TPAP** (Third-Party Application Provider) | A company that builds the *app* customers actually use, but does **not** have its own direct NPCI connection — it operates on top of a PSP Bank's license and technical connection instead. | Google Pay, PhonePe, and similar UPI apps all operate as TPAPs, each partnered with one or more PSP Banks behind the scenes **[INDUSTRY — verify current partner banks directly with NPCI's published TPAP list, as these partnerships change]** |
+
+**[REGULATORY]** NPCI requires any app offering UPI to either be a bank with its own direct connection, or a TPAP formally onboarded through a partner PSP Bank under NPCI's own TPAP guidelines — a company cannot simply "add UPI" to an app without going through one of these two paths.
+
+**Why this matters for a PAPG specifically:** if OpenPAPG wants to accept UPI payments, it almost always integrates as a merchant-side technical layer sitting *in front of* one or more PSP Banks (or a bank's own UPI stack) — it is not, by default, a TPAP itself, and does not need to be one just to accept UPI payments from customers using their own existing UPI apps.
+
+### TSP — a different, card-specific "T" acronym
+
+Don't confuse **TPAP** (above, UPI-specific) with **TSP (Token Service Provider)** — a completely different concept from Part 12's tokenization discussion:
+
+| Term | What It Is | Where It's Used |
+|---|---|---|
+| **TSP (Token Service Provider)** | The certified vault operator that generates and manages the mapping between a real card number (PAN) and its tokenized replacement, on behalf of a card network. | Each major card network runs or certifies its own TSP infrastructure (e.g., network tokenization services operated by Visa and Mastercard respectively) **[INDUSTRY — verify current certified TSP list per network]** |
+
+A PAPG platform doesn't operate a TSP itself in almost any realistic scenario — it *calls* a card network's TSP as part of implementing tokenization (Part 12), the same way it calls NPCI's switch for UPI rather than building its own national payment network.
+
 ---
 
 # PART 3 — PAPG Fundamentals: Payment Gateway vs. Payment Aggregator, and Everything Around Them
@@ -252,6 +282,11 @@ Reconciliation (later, verifying it all matches)
    ↓
 Merchant sees the money in their real bank account
 ```
+
+<div class="diagram-block">
+  <img src="assets/images/pg_e2e_sequence_and_state_machine.svg" alt="Animated end-to-end payment sequence and state diagram" loading="lazy">
+  <p class="diagram-caption">The same chain as an animated sequence flow, paired with the state machine from Part 5.</p>
+</div>
 
 ## 4.2 Step-by-Step, Explained
 
@@ -369,6 +404,11 @@ stateDiagram-v2
     REFUNDED --> [*]
 ```
 
+<div class="diagram-block">
+  <img src="assets/images/payment_state_machine_fsm_animated.svg" alt="Animated finite state machine diagram of payment status transitions" loading="lazy">
+  <p class="diagram-caption">The same state machine, animated.</p>
+</div>
+
 ## 5.3 The State Transition Matrix
 
 | From \ To | CREATED | INITIATED | PROCESSING | AUTHORIZED | SUCCESS | FAILED | PENDING | REFUNDED |
@@ -452,6 +492,11 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 - **Monitoring:** Time-to-activation, rejection rate, documents pending review.
 - **Depends on:** KYC module (7.2), Configuration module (7.14).
 
+<div class="diagram-block">
+  <img src="assets/images/merchant_management_lifecycle_and_mdr_animated.svg" alt="Animated merchant onboarding lifecycle and MDR fee flow diagram" loading="lazy">
+  <p class="diagram-caption">The merchant lifecycle from application through activation, and where the fee (MDR) is applied.</p>
+</div>
+
 ## 7.2 KYC (Know Your Customer / Business)
 
 - **Purpose:** Verify the real-world identity of merchants (and, depending on scope, high-value customers) to prevent fraud and comply with regulation.
@@ -520,6 +565,11 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 - **Purpose:** Detect and block suspicious transactions before (or shortly after) they complete.
 - **Functional requirements:** Real-time rule-based scoring (velocity checks — "too many transactions from this card in 10 minutes"), device/IP reputation, configurable thresholds that route a transaction to `APPROVE`, `CHALLENGE` (extra verification), or `BLOCK`.
 - **QA scenarios:** A transaction just above the block threshold is blocked; just below is challenged, not silently approved; legitimate customers aren't excessively blocked (false-positive rate is a real, measurable metric to track).
+
+<div class="diagram-block">
+  <img src="assets/images/inline_fraud_risk_engine_animated.svg" alt="Animated real-time fraud and risk scoring engine diagram" loading="lazy">
+  <p class="diagram-caption">A transaction flowing through the APPROVE / CHALLENGE / BLOCK decision engine in real time.</p>
+</div>
 
 ## 7.12 Dispute / Chargeback
 
@@ -850,7 +900,9 @@ A typical e-commerce catalog app leaking data is bad. A PAPG platform has an add
 
 ---
 
-# PART 13 — Reliability & High Availability
+# PART 13 — Reliability, High Availability & Observability
+
+## 13.1 Reliability & High Availability Concepts
 
 | Concept | Explanation |
 |---|---|
@@ -870,6 +922,30 @@ A typical e-commerce catalog app leaking data is bad. A PAPG platform has an add
 | **RTO (Recovery Time Objective)** | How long the system is allowed to be down before it must be restored. |
 
 **Realistic PAPG failure scenario applying these concepts:** the primary database region goes fully offline. A well-designed system fails over to a standby in a different region within its defined RTO, with data loss bounded by its defined RPO — and this entire sequence should be something the team has actually tested, not just documented on paper.
+
+## 13.2 Observability: How You Actually Know the System Is Healthy
+
+Reliability engineering (13.1) is about *what the system should do* when something fails. Observability is a different, equally essential question: **how do the humans running the system actually find out something is wrong, and figure out why, fast enough to matter?** A perfectly resilient system nobody can see into is still operationally dangerous — a slow leak or a creeping error rate can go unnoticed for days without it.
+
+| Concept | Explanation |
+|---|---|
+| **Logs** | Timestamped, structured records of discrete events ("payment `pay_x9y8z7` transitioned INITIATED → SUCCESS"). The most granular signal, and usually the first place an engineer looks when investigating one specific transaction. |
+| **Metrics** | Numeric measurements aggregated over time (requests/sec, P99 latency, error rate, queue depth). Cheap to store and graph over long periods — the right tool for "is this normal?" questions, not "what exactly happened to this one transaction?" questions. |
+| **Traces** | The path a single request took across multiple services, with timing for each hop **[TECHNICAL]**. Essential in a microservices architecture (Part 9.8) where one customer-facing request might touch five internal services — a trace shows you which one was actually slow. |
+| **Alerts** | Automated notifications triggered when a metric crosses a defined threshold (e.g., error rate > 1% for 5 minutes) — the mechanism that turns "the dashboard would have shown this" into "someone got paged." |
+| **Dashboards** | Curated visual views of key metrics, built for humans to scan quickly during an incident or a routine health check. |
+| **Correlation ID** | A unique identifier generated at the start of a request and passed through every service and log line it touches, so an engineer can pull every log line related to one specific customer request across the entire system, instantly. |
+| **Transaction ID** | The payment-domain-specific version of a correlation ID — every log line, event, and ledger entry related to one payment should be searchable by its `payment_id`, end to end. |
+| **Distributed Tracing** | The practice of actually collecting and visualizing traces (above) across a whole system, usually via a shared tracing standard **[TECHNICAL]** so every service, regardless of which team wrote it, participates in the same trace. |
+
+**Representative tooling [INDUSTRY — reasonable common choices, not the only valid ones]:** Prometheus (metrics collection) + Grafana (dashboards/alerting) is an extremely common open-source pairing; OpenTelemetry is the current, vendor-neutral standard for generating traces and metrics in application code; the ELK stack (Elasticsearch, Logstash, Kibana) or OpenSearch are common choices for searchable log aggregation; every major cloud provider also offers an integrated, managed equivalent (Part 9.9).
+
+**What specifically to monitor in a PAPG (not just "monitor everything"):**
+- Payment success/failure/pending rate, broken down **by payment method** — a UPI-specific outage looks completely different from a card-specific one, and an aggregate "success rate" metric can hide either.
+- P50/P95/P99 latency for payment initiation and for each bank/network adapter individually (Part 14) — a single slow adapter should be visible on its own, not averaged away.
+- Webhook delivery success rate and retry queue depth (Part 7.7) — a growing retry queue is an early warning a merchant integration (or the dispatcher itself) is unhealthy.
+- Reconciliation mismatch count per run (Part 15) — a sudden spike here is one of the highest-signal indicators something upstream is silently wrong.
+- Ledger balance invariant (`sum(debits) == sum(credits)`, Part 21) — ideally checked continuously, not only during a manual audit.
 
 ---
 
@@ -935,6 +1011,11 @@ Matched   Mismatch
               ↓
          Resolution
 ```
+
+<div class="diagram-block">
+  <img src="assets/images/settlement_and_3way_recon_animated.svg" alt="Animated three-way settlement and reconciliation diagram" loading="lazy">
+  <p class="diagram-caption">The three-way match between internal records, the bank's file, and the actual settlement payout, animated.</p>
+</div>
 
 ## 15.2 Reconciliation Types
 
@@ -1298,6 +1379,16 @@ A very small team building an early prototype will naturally have one person wea
       ▼
  Databases (Postgres) / Cache (Redis) / Object Storage
 ```
+
+<div class="diagram-block">
+  <img src="assets/images/pg_enterprise_animated_architecture.svg" alt="Animated enterprise-level PAPG architecture diagram" loading="lazy">
+  <p class="diagram-caption">The same architecture, animated, showing data flow direction between components.</p>
+</div>
+
+<div class="diagram-block">
+  <img src="assets/images/pg_microservices_system_architecture_animated.svg" alt="Animated microservices breakdown diagram" loading="lazy">
+  <p class="diagram-caption">A closer look at the microservice boundaries themselves.</p>
+</div>
 
 **Component-by-component explanation:**
 - **CDN/WAF:** Serves static assets fast and filters obviously malicious traffic before it reaches your infrastructure.
