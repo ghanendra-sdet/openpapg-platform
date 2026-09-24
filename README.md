@@ -32,8 +32,8 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 10: Risk & Security** — velocity-based fraud scoring gating every payment before the
-bank adapter is called, Redis-backed rate limiting, and OWASP-baseline security headers.
+🚧 **Phase 11: Performance** — k6 load/stress/spike/soak test scripts against the real API, each
+self-contained (onboards and activates its own test merchant via `setup()`).
 
 | Phase | Status |
 |---|---|
@@ -47,7 +47,8 @@ bank adapter is called, Redis-backed rate limiting, and OWASP-baseline security 
 | 8. Reconciliation | ✅ Done |
 | 9. Reporting | ✅ Done |
 | 10. Risk & Security | ✅ Done |
-| 11–12 | 🔲 Not started |
+| 11. Performance | ✅ Done |
+| 12. Production Infrastructure | 🔲 Not started |
 
 ## Tech Stack
 
@@ -163,6 +164,36 @@ the illustrative ₹1,00,000 threshold, add to a 0–100 score — ≥70 blocks,
 |---|---|
 | `POST /auth/login` | 10 attempts / 15 minutes, per client IP |
 | `POST /payments` | 100 requests / minute, per merchant |
+
+## Performance Testing
+
+Four [k6](https://k6.io) scripts in `tests/performance/`, matching the guide's Part 14 test
+types. Each is self-contained — `setup()` onboards, KYC-verifies, and activates its own throwaway
+test merchant against the running API, so there's no manual prep beyond having the app (and
+`npm run prisma:seed`) already running.
+
+```bash
+# Install k6 (macOS): brew install k6  -- see k6.io/docs/get-started/installation for other OSes
+npm run docker:up && npm run prisma:migrate && npm run prisma:seed
+npm run dev   # in one terminal
+
+# in another terminal:
+npm run perf:load     # steady 20 VUs for 2m - "does this work under expected normal traffic?"
+npm run perf:stress   # ramps 0 -> 200 VUs - "where does it start to break?"
+npm run perf:spike    # 5 -> 150 VUs in 10s, back down - "does it recover cleanly after a flash-sale-style spike?"
+npm run perf:soak     # 15 VUs for 10m by default (override: --env SOAK_DURATION=4h) - "does it degrade over time?"
+```
+
+k6 prints P50/P90/P95/P99 latency and error rate at the end of every run — the guide's Part 14
+framing applies directly: watch **P99, not the average**, since that's the number your worst real
+customer actually experiences. Each script also declares `thresholds` (e.g. `p(95)<500` for
+`load-test.js`) that make k6 exit non-zero on failure, so these are CI-ready as-is, not just
+manual/interactive tools.
+
+**Honest limitation:** these scripts are written and syntax-checked (`node --check`) but not
+executed in this repo's own development sandbox — no Docker there means no live Postgres/Redis to
+run the actual app against, and no k6 binary either. Verify them yourself before trusting the
+numbers they'd report.
 
 ## Database Schema
 

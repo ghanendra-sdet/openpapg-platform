@@ -20,7 +20,11 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
     "docker:up": "docker compose up -d",
-    "docker:down": "docker compose down"
+    "docker:down": "docker compose down",
+    "perf:load": "k6 run tests/performance/load-test.js",
+    "perf:stress": "k6 run tests/performance/stress-test.js",
+    "perf:spike": "k6 run tests/performance/spike-test.js",
+    "perf:soak": "k6 run tests/performance/soak-test.js"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",
