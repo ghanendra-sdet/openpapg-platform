@@ -1,0 +1,1616 @@
+# The Complete PAPG Guide — From Zero to Building Your Own Payment Aggregator / Payment Gateway
+
+**Audience:** Non-technical beginners, QA/SDETs, junior-to-senior developers, architects, and product people — all in one document.
+**Scope:** Everything needed to understand the Indian payment ecosystem, design a Payment Aggregator / Payment Gateway (PAPG) platform, choose a technology stack, build it, test it, secure it, deploy it, and scale it.
+**Product name used throughout:** **OpenPAPG** — a generic, fictional PAPG product name used purely for illustration. It is not a real company, and every example, number, and architecture in this guide is generic/illustrative unless explicitly cited to an official source.
+
+---
+
+## How to Use This Guide
+
+This is one long document instead of many small ones, on purpose — so you never have to jump between files to follow a single idea from "what is this concept" to "how do I build and test it."
+
+You do **not** need to read it top to bottom in one sitting. Read Part 1 and Part 2 first no matter who you are — everything after depends on them. After that:
+
+| If you are... | Read these parts first |
+|---|---|
+| A complete beginner, no tech background | Parts 1–6, then the Glossary (Part 27) whenever you hit an unfamiliar word |
+| A QA / SDET | Parts 1–6, then Parts 15–17 (Reliability/Observability skip), then Parts 18–19 (QA Strategy, Test Case Library), Part 8 (Failure Scenarios) |
+| A junior/mid developer who wants to build this | Parts 1–14 in order, then Part 9 (Tech Stack), Part 20 (API Design), Part 21 (Database & Ledger), then Part 22 (Development Roadmap) |
+| An architect / engineering lead | Skim Parts 1–8, then focus on Parts 9–17 (Tech Stack through Observability) and Part 25 (Sample Architecture) |
+| A product/business person | Parts 1–8, Part 24 (Settlement math), Part 26 (Team Structure), skip the deep tech parts |
+| Someone who wants to actually launch a PAPG startup | Read everything, but pay special attention to Part 29 (Project-Building Track) and the repeated **"Prototype vs. Production"** warnings throughout |
+
+Every technical term is explained in plain language the first time it's used. If you forget one later, **Part 27 (Glossary)** has every term defined four ways: simple meaning, technical meaning, a real example, and where it's used in this guide.
+
+Every fact in this guide is labeled so you know how much to trust it:
+
+| Label | Meaning |
+|---|---|
+| **[REGULATORY]** | A real rule from RBI, NPCI, or another official body — cited with a source. Verify against the live source before treating it as current, since regulations change. |
+| **[INDUSTRY]** | Standard practice across the payments industry generally — not a specific law, but how things are commonly done. |
+| **[TECHNICAL]** | A software engineering fact or standard (how TCP works, what ACID means) — not payments-specific. |
+| **[ILLUSTRATIVE]** | A made-up but realistic example — a name, an amount, a fake API response — used to make a concept concrete. Never treat these as real numbers, real endpoints, or real regulatory limits. |
+| **[DESIGN CHOICE]** | One reasonable way to build something, not the only way. Alternatives are usually discussed nearby. |
+
+---
+
+# PART 1 — What Is Money Movement? (Starting From Absolute Zero)
+
+Forget servers, apps, and the internet for a moment. Before any of that existed, people still needed to pay each other. Understanding *that* first makes everything else in this guide make sense.
+
+## 1.1 The Oldest Payment: Physical Cash
+
+You buy a ₹15 cup of tea from a roadside stall. You hand over a ₹20 note. The vendor hands back a ₹5 coin. Done — instantly, with no computer involved.
+
+What actually happened? A physical object (backed by the Reserve Bank of India, which is the only entity legally allowed to print Indian currency) changed hands. That's it. No "payment gateway," no "settlement," no "reconciliation." Cash *is* the settled asset the instant it changes hands.
+
+## 1.2 The Digital Version of the Same Idea
+
+Now imagine the same tea stall has a QR code. You scan it with Google Pay, type `15`, enter your UPI PIN, and 1.5 seconds later your phone shows a green checkmark and the vendor's little payment device beeps: *"₹15 received."*
+
+No physical rupee moved. Instead:
+- A number went **down** in your bank's database (your account balance).
+- A number went **up** in the vendor's bank's database (their account balance).
+
+> **Simple Definition:** A digital payment is not the transport of money. It is a **secure, verified instruction between computer systems** that tells one bank to reduce a number in one account and tells another bank to increase a number in a different account, by the same amount, and to prove that both things actually happened.
+
+This is the single most important idea in this entire guide. Every other concept — Payment Gateway, Payment Aggregator, settlement, reconciliation, ledger — exists to make that "reduce here, increase there, and prove it" instruction happen **correctly, safely, and provably**, millions of times a day, between banks that don't automatically trust each other.
+
+## 1.3 Why Can't Your Phone Just Talk Directly to the Shop's Bank?
+
+If digital payment is "just" changing two numbers in two databases, why do we need all this infrastructure — Payment Gateways, Aggregators, switches, regulators? Why can't an app just send a message straight to a bank saying "move ₹1,000 from Rahul to this shop"?
+
+Four problems block that shortcut, and the entire payments industry exists to solve them:
+
+1. **Trust and Authentication.** If any app could tell a bank "move money from Rahul's account," what stops a malicious app from doing that without Rahul's permission? Someone independent has to verify that the *real* account owner authorized this specific payment.
+2. **Nobody Can Integrate With Every Bank.** India has 12 public sector banks, 21+ private banks, dozens of small finance banks, payment banks, and regional rural banks **[INDUSTRY — illustrative counts, verify current numbers against RBI's published bank list]**. Each historically ran its own internal computer system (called a **Core Banking System**, or CBS). A single shop — or a single app — cannot realistically build a direct, custom integration with every one of those banks.
+3. **What If the Connection Drops?** If your phone loses signal exactly between "money left your account" and "shop's app confirms it received it," did the payment happen or not? If you tap "Pay" twice because the first tap seemed to do nothing, did you just pay twice? Someone has to guarantee the answer is always knowable and never "maybe."
+4. **Who Protects the Money in the Middle?** If an online shop collects your ₹5,000 payment for a laptop and then goes bankrupt before shipping it, whose money was that sitting in their bank account? Should a random business technically owning a bank account be allowed to spend customer payments on its own operating costs before delivering the product?
+
+The entire structure of Payment Gateways, Payment Aggregators, banks, and regulators described in this guide is the answer to these four problems — built up gradually, layer by layer, by the finance industry and financial regulators over decades.
+
+## 1.4 The Basic Chain: How Money Actually Flows
+
+At the highest possible level, ignoring all technical detail, every digital payment follows this shape:
+
+```text
+Customer  →  Merchant  →  Bank(s)  →  Payment Network  →  Payment Processor  →  Settlement
+```
+
+In plain English:
+1. **Customer** decides to pay.
+2. **Merchant** (the business) receives the payment request.
+3. **Bank(s)** — the customer's bank and the merchant's bank — are where the actual money numbers live.
+4. **Payment Network** — the "postal service" that carries the payment instruction between banks that don't talk to each other directly (examples: NPCI for UPI in India, Visa/Mastercard for cards worldwide).
+5. **Payment Processor** — the technology system that actually executes and tracks the transaction end-to-end.
+6. **Settlement** — the point where the money that was "promised" during the transaction actually, finally, lands in the merchant's real bank account, usable and spendable.
+
+Every part of this guide is really just zooming into different pieces of this one chain in more and more detail.
+
+## 1.5 The New Words You'll Need (Defined Before We Use Them Heavily)
+
+| Term | Plain-English Meaning |
+|---|---|
+| **Bank** | An institution licensed to hold money on your behalf and move it on your instruction. |
+| **Customer / Payer** | The person spending money. |
+| **Merchant** | The business receiving money for goods or services. |
+| **Payment Gateway (PG)** | The *technology* that securely captures your payment details and routes them to the right place. Explained fully in Part 3. |
+| **Payment Aggregator (PA)** | The *licensed financial entity* that actually collects and holds customer money on behalf of many merchants, before passing it on. Explained fully in Part 3. |
+| **PSP (Payment Service Provider)** | A broad umbrella term for any company offering payment services to merchants — can include PGs, PAs, or both. |
+| **Acquirer** | The bank on the merchant's side of the transaction. |
+| **Issuer** | The bank on the customer's side — the one that "issued" the customer's card, UPI-linked account, etc. |
+| **NPCI** | National Payments Corporation of India — the organization that runs UPI, IMPS, and several other Indian payment rails. Explained fully in Part 2. |
+| **UPI** | Unified Payments Interface — India's real-time bank-to-bank payment system. Explained fully in Part 2. |
+| **Card Network** | Visa, Mastercard, RuPay, etc. — the infrastructure that routes card payments between banks. |
+| **RBI** | Reserve Bank of India — India's central bank and the top financial regulator. |
+| **Payment Processor** | The technology system (often *is* the PG/PA) that executes and tracks a transaction from start to finish. |
+
+---
+
+# PART 2 — The Indian Payment Ecosystem
+
+This part is India-specific on purpose, because a PAPG platform built for India must work inside India's specific regulatory and infrastructure reality — it cannot just copy a US or European payments model.
+
+## 2.1 The Two Top-Level Authorities
+
+| Entity | What It Actually Is | What It Does |
+|---|---|---|
+| **RBI (Reserve Bank of India)** | India's central bank, and the primary regulator of all payment systems in the country. | Sets rules for who is *allowed* to move money, issues licenses (including the Payment Aggregator license), sets security/compliance standards, and can penalize or shut down non-compliant entities. **[REGULATORY]** |
+| **NPCI (National Payments Corporation of India)** | A not-for-profit organization set up under RBI/IBA (Indian Banks' Association) guidance. | Actually *builds and runs* several of India's core payment rails — UPI, IMPS, RuPay, and more. **[REGULATORY — verify current scope at npci.org.in]** |
+
+**The key distinction:** RBI makes the rules. NPCI builds and runs some (not all) of the actual pipes the money flows through. Visa and Mastercard are examples of pipes NPCI does *not* run — those are international card networks operating under RBI's rules but built by separate companies.
+
+## 2.2 The Payment Rails (the "Pipes")
+
+| Rail | Full Name | What It's For | Speed | Who Runs It |
+|---|---|---|---|---|
+| **UPI** | Unified Payments Interface | Real-time payments using a "Virtual Payment Address" (like `name@bank`) instead of sharing account numbers | Seconds | NPCI **[REGULATORY]** |
+| **IMPS** | Immediate Payment Service | Real-time bank-account-to-bank-account transfer using account number + IFSC code | Seconds | NPCI **[REGULATORY]** |
+| **NEFT** | National Electronic Funds Transfer | Bank transfer, processed in batches | Minutes to a couple of hours, batch-based | RBI **[REGULATORY]** |
+| **RTGS** | Real Time Gross Settlement | High-value bank transfers, settled individually and immediately | Real-time (for large amounts, typically above a published minimum) | RBI **[REGULATORY]** |
+| **Cards (Debit/Credit)** | — | Card-based payments | Seconds (authorization), 1–2 days (full settlement) | Card networks: RuPay (NPCI **[REGULATORY]**), Visa, Mastercard (private global companies) |
+| **Net Banking** | — | Paying by logging directly into your bank's own website/app | Seconds to minutes | Each individual bank |
+| **Wallets** | — | Prepaid balance held with a licensed wallet provider (Paytm Wallet, Amazon Pay, etc.) | Instant | Each wallet provider, under RBI's Prepaid Payment Instrument (PPI) rules **[REGULATORY]** |
+| **BBPS** | Bharat Bill Payment System | Standardized bill payments (electricity, water, etc.) across billers | Varies by biller | NPCI **[REGULATORY]** |
+
+> **Do not assume every rail behaves the same way.** UPI and IMPS are "push" real-time transfers. Cards are a two-step "authorize, then capture" process (explained in Part 4). NEFT is batch-based, meaning your money doesn't move the instant you click "send" — it moves in the next scheduled batch. A PAPG platform has to model each rail's actual behavior correctly, not assume one universal payment shape.
+
+## 2.3 Who Does What — The Full Responsibility Matrix
+
+| Entity | Role | Regulatory or Technical? |
+|---|---|---|
+| **Customer** | Initiates the payment, authenticates (PIN/OTP/biometric) | — |
+| **Merchant** | Sells the goods/service, creates the order, receives the settled funds | — |
+| **Payment Gateway (PG)** | Technical layer: captures, encrypts, and routes the payment request | **Technical** — historically no dedicated PG-only license in India, though it still must follow RBI's security/data-handling directions |
+| **Payment Aggregator (PA)** | Licensed entity: collects funds from customers on behalf of many merchants, holds them safely, settles them onward | **Regulatory** — requires RBI authorization under the Payment and Settlement Systems Act, 2007 **[REGULATORY]** |
+| **Issuer** | The customer's bank — verifies the customer, debits their account | **Regulatory** — a licensed bank |
+| **Acquirer** | The bank connected to the merchant/PA side — receives funds from the network | **Regulatory** — a licensed bank |
+| **NPCI** | Builds/operates specific payment rails (UPI, IMPS, RuPay) | **Regulatory infrastructure operator** |
+| **RBI** | Sets the rules everyone above must follow | **Regulator** |
+
+The single most important distinction in this whole table: **PG is a technical role. PA is a regulatory, licensed role.** Confusing the two is the single most common mistake newcomers to this domain make — and it's exactly what Part 3 exists to permanently fix.
+
+---
+
+# PART 3 — PAPG Fundamentals: Payment Gateway vs. Payment Aggregator, and Everything Around Them
+
+## 3.1 Payment Gateway (PG) vs. Payment Aggregator (PA)
+
+| | **Payment Gateway (PG)** | **Payment Aggregator (PA)** |
+|---|---|---|
+| **What it is** | Pure technology / software layer | Licensed financial intermediary |
+| **Does it touch money?** | No — it only routes encrypted data | Yes — it collects and holds customer funds |
+| **Regulatory license?** | Historically no dedicated "PG license" in India, but still subject to RBI security directions | Yes — mandatory RBI authorization under the Payment and Settlement Systems Act, 2007 **[REGULATORY]** |
+| **Net worth requirement** | Not applicable | Yes — a minimum net-worth threshold set by RBI (verify the current figure directly on rbi.org.in before quoting it, as thresholds and phase-in dates have changed over time) **[REGULATORY]** |
+| **What it actually does** | Presents the checkout, encrypts card/UPI details, routes the request to the right bank/network, returns success/failure | Onboards merchants (including KYC/KYB checks), holds funds in a nodal/escrow account, settles net amounts to merchants |
+| **Real-world example shape** | An SDK/API/checkout page your app calls | The company operating the nodal bank account your money briefly sits in |
+
+> **The Golden Rule:** The exact moment software stops "just passing data through" and starts **receiving customer funds into an account it controls**, it has crossed from being a Payment Gateway into legally operating as a Payment Aggregator — and needs the license that comes with that. **[REGULATORY]**
+
+In practice, most real companies (including our fictional "OpenPAPG") operate **both** roles together, which is exactly why the umbrella term "PAPG" exists.
+
+## 3.2 The Nodal / Escrow Account
+
+When a customer pays ₹1,000 to a merchant through OpenPAPG, that money does **not** land in the merchant's bank account instantly. Instead, it first lands in a special bank account called a **nodal account** (sometimes called an escrow account), held at a scheduled commercial bank.
+
+```mermaid
+flowchart TD
+    Customer["Customer pays ₹1,000"] -->|UPI/Card/NetBanking| Nodal["Nodal / Escrow Account<br/>(ring-fenced trust account)"]
+    Nodal -->|Next settlement cycle: ₹980 net| Merchant["Merchant's Own Bank Account"]
+    Nodal -->|₹20 fee| PA_Revenue["PA's Own Revenue Account"]
+```
+
+**Why does this extra stop exist?**
+1. The order might get cancelled within the return window.
+2. Settlement across banks isn't always instant — NEFT batches, for example, run on a schedule.
+3. Regulators want customer money protected from the PA's own business risk.
+
+**The three legal invariants of a nodal account [REGULATORY — general principle; verify exact current RBI wording before citing as law in any real document]:**
+1. **Bankruptcy ring-fencing** — if the PA company goes bankrupt, creditors cannot seize money sitting in the nodal account. It isn't the PA's money.
+2. **No interest for the PA** — the PA generally cannot earn interest on customer funds sitting in the nodal account for its own benefit.
+3. **No operational spending** — the PA cannot pay its own salaries, rent, or cloud bills directly out of the nodal account. It is a pass-through trust account, not a business bank account.
+
+## 3.3 Core Vocabulary, Defined Four Ways Each
+
+| Term | Simple | Technical | Real Example | Where Used |
+|---|---|---|---|---|
+| **Merchant** | The seller | An onboarded, KYC-verified entity with a unique merchant ID in the PAPG's database | "OpenPAPG Store #4821" | Every payment record |
+| **Sub-merchant** | A smaller seller operating under a bigger platform's umbrella | An entity onboarded *through* a parent merchant/marketplace rather than directly | An individual seller inside a marketplace like an Amazon/Flipkart-style platform | Marketplace payment splitting |
+| **PSP** | Any company offering payment services | Umbrella term covering PGs, PAs, or full-stack providers | A company offering both PG + PA services together | Industry conversation, less precise than "PG" or "PA" individually |
+| **Payment Orchestration** | Choosing the *best* route for a payment automatically | Software logic that picks between multiple banks/processors based on success rate, cost, or latency | Routing a UPI payment to Bank A instead of Bank B because Bank A's success rate was higher in the last hour | Payment Gateway internals |
+| **Payment Switch** | The traffic router | The system that receives a transaction request and forwards it to the correct destination bank/network | NPCI's UPI switch | Core payment infrastructure |
+| **Settlement** | Handing over the final money | The process of moving net funds from the nodal account to the merchant's own account | ₹980 credited to merchant's HDFC account next day | Explained fully in Part 24 |
+| **Reconciliation** | Double-checking the books match | Comparing internal transaction records against the bank's own records to confirm they agree | Matching 10,000 internal "success" records against the bank's settlement file | Explained fully in Part 15 |
+| **Ledger** | The official money diary | An append-only, auditable record of every debit and credit | A double-entry table showing money in and money out for every transaction | Explained fully in Part 21 |
+| **Refund** | Giving the money back | Returning some or all of a *successful* payment | Customer returns a shirt, gets ₹999 back | Explained fully in Part 6 |
+| **Reversal** | Undoing an *unfinished* payment | Cancelling a payment that hadn't fully completed | Auth was approved but merchant cancelled the order before capture | Explained fully in Part 4 |
+| **Chargeback** | The bank forcibly reverses a payment | A dispute process where the *issuer* forces money back to the customer, usually after a complaint | Customer claims "I never authorized this ₹5,000 charge," bank investigates and reverses it | Explained fully in Part 6 |
+| **Dispute** | A disagreement about a payment | The formal process, evidence, and resolution flow around a contested transaction | Merchant and customer disagree about whether goods were delivered | Explained fully in Part 6 |
+
+**Common mistakes beginners make with this vocabulary:**
+- Calling a refund a "reversal" (or vice versa) — a refund undoes *completed* money movement; a reversal cancels something that never fully completed.
+- Assuming "chargeback" and "refund" are the same — a refund is initiated by the merchant/PA; a chargeback is forced by the *customer's bank*, often against the merchant's wishes, and usually carries a penalty fee.
+- Treating "Payment Gateway" and "Payment Aggregator" as interchangeable marketing terms — legally and architecturally, they are not (see 3.1).
+
+---
+
+# PART 4 — The Complete Payment Lifecycle
+
+## 4.1 The Full Chain, End to End
+
+```text
+Customer
+   ↓  (clicks "Pay")
+Merchant Website/App
+   ↓
+Frontend (checkout UI)
+   ↓
+Backend (merchant's server creates an Order)
+   ↓
+Payment Gateway (captures & encrypts payment details, routes the request)
+   ↓
+Payment Aggregator (accepts the funds into the nodal account)
+   ↓
+Payment Method Rail (UPI / Card Network / Net Banking / Wallet)
+   ↓
+Payment Network / Switch (NPCI, Visa, Mastercard, or the bank's own systems)
+   ↓
+Issuer (customer's bank — authenticates & debits)
+   ↓
+Response travels back up the same chain
+   ↓
+Webhook (PAPG notifies the merchant's backend asynchronously)
+   ↓
+Transaction State is updated (SUCCESS / FAILED / PENDING)
+   ↓
+Ledger entry recorded
+   ↓
+Settlement (later, in a batch)
+   ↓
+Reconciliation (later, verifying it all matches)
+   ↓
+Merchant sees the money in their real bank account
+```
+
+## 4.2 Step-by-Step, Explained
+
+1. **Customer clicks "Pay."** The frontend collects the payment method choice (UPI, card, etc.).
+2. **Merchant backend creates an Order.** This records *intent*: "Customer wants to pay ₹999 for Order #1234." No money has moved yet.
+3. **Payment Gateway captures details.** The customer's UPI ID, card number, or bank choice is captured securely (ideally the PG's own hosted fields/SDK, so the merchant's own servers never see raw card numbers — this matters hugely for security, covered in Part 12).
+4. **Request is routed.** The PG picks the right adapter (UPI adapter, card-network adapter, etc.) and sends the authorization request onward.
+5. **Issuer responds.** The customer's own bank checks balance/limit, runs fraud checks, and asks for authentication (UPI PIN, OTP, biometric).
+6. **Response flows back.** Success, failure, or "still processing" flows back up through the network, the PG, and to the merchant.
+7. **Webhook fires.** Because the customer's browser/app might already be closed by the time final confirmation arrives, the PAPG also sends a separate, asynchronous **webhook** — a server-to-server notification — to the merchant's backend, so the merchant's systems find out even if the customer never sees the final screen.
+8. **State is recorded.** The transaction's status is written to the database as one of a small set of allowed values (Part 5 covers this precisely).
+9. **Ledger entry is made.** A permanent, auditable record of exactly how much moved, from where, to where.
+10. **Settlement happens later**, usually the next business day, in a batch (Part 24).
+11. **Reconciliation happens after that**, comparing internal records against the bank's own records to catch any mismatch (Part 15).
+
+## 4.3 What Happens in Every Realistic Scenario
+
+For each of the following, this guide answers: **what happened → why → what the system should do → what status is stored → what the customer sees → what the merchant sees → what the backend does → what QA should verify → what should be logged.**
+
+### Successful Payment
+- **What/why:** Customer authenticated correctly, issuer approved, funds moved.
+- **System should:** Mark `SUCCESS`, fire webhook, write ledger entry.
+- **Status stored:** `SUCCESS` / `CAPTURED`.
+- **Customer sees:** Green confirmation screen.
+- **Merchant sees:** Webhook `payment.success`, order fulfilled.
+- **Backend does:** Updates order status, triggers fulfillment.
+- **QA verifies:** Correct amount, correct payment ID, webhook payload matches the actual transaction, idempotency (retrying the same request doesn't create a second charge).
+- **Logs:** Transaction ID, amount, method, timestamp, bank reference number (UTR/RRN).
+
+### Failed Payment
+- **What/why:** Issuer explicitly declined — insufficient funds, wrong PIN, fraud block, expired card.
+- **System should:** Mark `FAILED` immediately, no money should have moved, allow retry.
+- **Customer sees:** Clear failure reason where possible ("Insufficient balance") — not a generic unhelpful error.
+- **Merchant sees:** Webhook `payment.failed`.
+- **QA verifies:** No ledger entry was created for a failed payment; the specific decline reason is preserved for support/debugging.
+
+### Pending Payment
+- **What/why:** The PAPG sent the request, but hasn't received a definitive answer yet — the bank is slow, or the network is congested.
+- **System should:** Mark `PENDING`, **never assume success or failure**, and actively poll or wait for a delayed callback to resolve it.
+- **Customer sees:** "Processing, please wait" — not stuck forever; a defined timeout should eventually resolve this one way or another.
+- **QA verifies:** The system has an actual resolution mechanism (polling job, reconciliation-based cleanup) for pending transactions — not just a status that silently never updates.
+
+### Timeout
+- **What/why:** No response arrived within the expected time window at all.
+- **System should:** Treat as `PENDING`, not `FAILED` — a timeout means "unknown," not "no."
+- **QA verifies:** The system does **not** silently mark a timed-out payment as failed and let the merchant re-charge the customer, risking a double debit.
+
+### Customer Debited but Merchant Not Updated
+- **What happened:** The bank successfully debited the customer, but the confirmation message back to the PAPG was lost (network drop, server crash, webhook delivery failure).
+- **Why this is dangerous:** From the merchant's point of view, nothing happened — but the customer's money is genuinely gone.
+- **System should:** Detect this via reconciliation (comparing the bank's settlement file against internal records) and auto-resolve it — either complete the order or trigger an automatic refund.
+- **QA verifies:** Simulate exactly this by intentionally dropping a webhook in a test environment and confirming reconciliation catches and fixes it.
+
+### Merchant Updated but Bank Response Delayed
+- **What happened:** The PAPG's own systems marked success optimistically (rare, and usually a design flaw) or received an early, unconfirmed signal.
+- **System should:** Never mark success without an authoritative bank/network confirmation. If this pattern exists in a design, it is a bug, not a feature.
+
+### Duplicate Request
+- **What happened:** The customer double-clicked "Pay," or the merchant's app retried a network call that actually succeeded the first time.
+- **System should:** Recognize the duplicate using an **idempotency key** (explained fully in Part 9) and return the *original* result instead of processing a second charge.
+- **QA verifies:** Sending the exact same payment request twice results in exactly one charge, not two.
+
+### Duplicate Callback
+- **What happened:** The bank/network sends the same success notification twice (common — most payment networks guarantee "at-least-once" delivery, not "exactly-once").
+- **System should:** Recognize the duplicate by transaction ID and safely ignore the repeat — never apply the same ledger credit twice.
+
+### Retry
+- **What happened:** A previous attempt failed or timed out, and the system (or the customer) tries again.
+- **System should:** Use the same idempotency key logic so retries are always safe.
+
+### Reversal
+- **What happened:** An authorized-but-not-yet-captured payment (common with cards) is cancelled before completion.
+- **System should:** Release the customer's held funds back — no money should have permanently moved.
+
+### Refund (Partial and Full)
+- **What happened:** A *completed* payment is being returned, in full or in part.
+- **System should:** Create a new, linked ledger entry (never delete or edit the original transaction — financial records must be immutable, covered in Part 21), send funds back via the original payment method, notify both parties.
+- **QA verifies:** A partial refund cannot exceed the original amount; multiple partial refunds sum correctly; refunded amount is excluded from future settlement to the merchant.
+
+### Settlement Failure
+- **What happened:** The scheduled transfer of net funds to the merchant's bank account itself fails (wrong account details, bank system down).
+- **System should:** Retry with alerting, never silently drop the merchant's payout, provide visibility into failed settlement batches.
+
+### Reconciliation Mismatch
+- **What happened:** Internal records and the bank's own records disagree on some transaction.
+- **System should:** Flag it for investigation automatically rather than either ignoring it or blindly trusting one source over the other. Covered fully in Part 15.
+
+---
+
+# PART 5 — The Transaction State Machine
+
+## 5.1 Why a Strict State Machine Matters
+
+A payment isn't just "success or fail." It moves through a small number of well-defined states, and — critically — **only certain transitions between states are allowed.** A payment that's already `SUCCESS` should never be able to silently become `FAILED` later, for example, because that would mean money that was already delivered is now unaccounted for.
+
+## 5.2 The Core States
+
+```mermaid
+stateDiagram-v2
+    [*] --> CREATED: Merchant creates an Order
+    CREATED --> INITIATED: Customer starts paying
+    INITIATED --> AUTHORIZED: Card flow — bank approves, funds held
+    INITIATED --> PROCESSING: UPI/Net Banking flow — request sent to bank
+    PROCESSING --> SUCCESS: Bank confirms debit
+    PROCESSING --> FAILED: Bank declines
+    PROCESSING --> PENDING: No definitive answer yet
+    AUTHORIZED --> SUCCESS: Merchant captures the held funds
+    AUTHORIZED --> FAILED: Authorization expires or is voided
+    PENDING --> SUCCESS: Delayed confirmation arrives
+    PENDING --> FAILED: Delayed confirmation arrives, or timeout window expires
+    SUCCESS --> REFUNDED: Refund issued
+    SUCCESS --> PARTIALLY_REFUNDED: Partial refund issued
+    SUCCESS --> DISPUTED: Chargeback raised
+    FAILED --> [*]
+    REFUNDED --> [*]
+```
+
+## 5.3 The State Transition Matrix
+
+| From \ To | CREATED | INITIATED | PROCESSING | AUTHORIZED | SUCCESS | FAILED | PENDING | REFUNDED |
+|---|---|---|---|---|---|---|---|---|
+| **CREATED** | — | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **INITIATED** | ❌ | — | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| **PROCESSING** | ❌ | ❌ | — | ❌ | ✅ | ✅ | ✅ | ❌ |
+| **AUTHORIZED** | ❌ | ❌ | ❌ | — | ✅ | ✅ | ❌ | ❌ |
+| **PENDING** | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | — | ❌ |
+| **SUCCESS** | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ | ✅ |
+| **FAILED** | ❌ | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ |
+
+Every ❌ in this table is a scenario your automated tests should explicitly try to force — and confirm the system correctly *rejects* it — because in a financial system, an "impossible" state transition being silently allowed is exactly how money gets lost or duplicated.
+
+## 5.4 Idempotency, Race Conditions, and Concurrent Callbacks
+
+**Idempotency** means: if the exact same request reaches the server more than once, the result is the same as if it had only happened once — no duplicate side effects.
+
+**[TECHNICAL]** The standard way to implement this is an **idempotency key**: a unique value the client generates and sends with the request. The server stores "I've already processed this exact key" and, on a repeat, returns the original stored result instead of processing it again.
+
+**Race conditions** happen when two things try to update the same transaction's state at almost the same instant — for example, a webhook saying "SUCCESS" arrives at the same moment a scheduled timeout job is about to mark the same transaction "FAILED." Without protection, both could partially apply, corrupting the state.
+
+**[DESIGN CHOICE]** Common solutions: database-level row locking during a state transition, or a distributed lock (often built on Redis) that ensures only one process can update a given transaction's state at a time.
+
+**Concurrent callbacks** — the same underlying problem, specifically when a payment network sends the "final" notification more than once (common, since most networks guarantee at-least-once delivery, not exactly-once). The fix is the same: check "have I already processed this transaction ID to a terminal state?" before applying any update.
+
+---
+
+# PART 6 — Product Requirements: Turning Business Needs Into a Buildable Spec
+
+## 6.1 The Standard Documents
+
+| Document | Full Name | Purpose |
+|---|---|---|
+| **BRD** | Business Requirements Document | What the *business* needs and why, in business language |
+| **PRD** | Product Requirements Document | What the *product* should do, from a user's point of view |
+| **FRD** | Functional Requirements Document | Precise, testable functional behavior |
+| **API Specification** | — | The exact technical contract developers build against (often OpenAPI/Swagger format) |
+| **Acceptance Criteria** | — | The specific, checkable conditions that define "this feature is done" |
+| **User Stories** | — | "As a [role], I want [goal], so that [benefit]" — a lightweight requirement format |
+| **NFRs** | Non-Functional Requirements | How well the system must perform — speed, uptime, security — not just what it does |
+| **SLA / SLO** | Service Level Agreement / Objective | A committed (SLA) or targeted (SLO) measurable promise, e.g. "99.9% of API calls respond within 500ms" |
+
+## 6.2 Example Requirements, Written Properly
+
+**Feature: Merchant Onboarding**
+- *User story:* As a new merchant, I want to submit my business documents and get verified, so that I can start accepting payments.
+- *Acceptance criteria:* PAN and GST numbers are validated against their expected formats; KYC documents are collected before the merchant account is activated; a merchant cannot go live without passing all mandatory checks.
+- *NFR:* Document upload must support files up to a defined size limit and complete within a reasonable time on a typical mobile connection.
+
+**Feature: Payment Initiation**
+- *User story:* As a customer, I want to pay for my order using UPI, so that I don't have to enter card details.
+- *Acceptance criteria:* A payment request with a valid, positive integer amount and a supported currency creates a transaction in `INITIATED` state; an invalid amount (zero, negative, non-integer paise) is rejected with a clear error before any bank call is made.
+- *NFR:* Payment initiation API responds within a defined latency target (e.g., under 300ms for the initiation call itself, excluding the bank's own response time).
+
+**Feature: Refund**
+- *Acceptance criteria:* A refund cannot exceed the original transaction's remaining refundable amount; a refund on an already-fully-refunded transaction is rejected; the refund reference is permanently linked to the original transaction.
+
+**Feature: Webhook**
+- *Acceptance criteria:* Every state-changing event fires exactly one logical webhook (duplicates are marked as such via a delivery-attempt counter, not treated as new events); webhook delivery is retried on failure using a backoff schedule; each webhook payload is signed so the receiver can verify it genuinely came from the PAPG.
+
+Requirements for Payment Status, Settlement, Reconciliation, Reports, and Dashboard follow the same shape — user story, checkable acceptance criteria, and relevant NFRs — and are expanded further in Parts 4, 9, 15, and 24.
+
+---
+
+# PART 7 — Complete Product Module Breakdown
+
+Below, every module a real PAPG platform needs is described with: purpose, primary users, core functional requirements, representative APIs, key database entities, events it emits, security considerations, QA focus areas, realistic failure scenarios, what should be monitored, and its dependencies on other modules. The most central modules (Payment Initiation/Processing, Merchant Management, Ledger, Webhooks) get full depth; the remaining modules are covered concisely but completely enough to design and test each one.
+
+## 7.1 Merchant Management & Onboarding
+
+- **Purpose:** Register, verify, and manage the businesses using the platform.
+- **Users:** Merchant admins, internal Operations/Compliance staff.
+- **Functional requirements:** Collect business details, KYB documents, bank account for settlement; run verification checks; support merchant status (`PENDING`, `ACTIVE`, `SUSPENDED`, `REJECTED`); allow configuration of settlement cycle, fee structure, and enabled payment methods.
+- **APIs (illustrative):** `POST /merchants`, `GET /merchants/{id}`, `PATCH /merchants/{id}/status`.
+- **DB entities:** `merchants`, `merchant_documents`, `merchant_bank_accounts`, `merchant_settings`.
+- **Events:** `merchant.created`, `merchant.activated`, `merchant.suspended`.
+- **Security:** Documents (PAN, GST certificates, bank proof) are sensitive PII — encrypt at rest, restrict access by role.
+- **QA scenarios:** Duplicate PAN/GST rejected; merchant cannot accept payments before activation; suspending a merchant immediately blocks new payment initiation but does not affect already-completed settlements.
+- **Failure scenarios:** Document verification service unavailable — onboarding should queue, not silently fail.
+- **Monitoring:** Time-to-activation, rejection rate, documents pending review.
+- **Depends on:** KYC module (7.2), Configuration module (7.14).
+
+## 7.2 KYC (Know Your Customer / Business)
+
+- **Purpose:** Verify the real-world identity of merchants (and, depending on scope, high-value customers) to prevent fraud and comply with regulation.
+- **Functional requirements:** Support multiple document types; support both automated verification (e.g., PAN/GST format + government database lookups) and manual review fallback.
+- **QA scenarios:** Invalid document format rejected at upload; expired documents flagged; a merchant with an unresolved KYC flag cannot be activated regardless of other steps being complete.
+- **Security:** This is some of the most sensitive data in the whole platform — apply the strictest access controls and audit logging (see Part 12) to every read of KYC data.
+
+## 7.3 User Management, Authentication, Authorization / RBAC
+
+- **Purpose:** Control who can log in and what they're allowed to do — both merchant-side users and internal PAPG staff.
+- **Functional requirements:** Support login (password + MFA), session management, and **Role-Based Access Control (RBAC)** — e.g., a "Merchant Viewer" role can see transactions but not issue refunds; a "Merchant Admin" can do both; an internal "Support Agent" role can view but never directly move money.
+- **QA scenarios:** A user without refund permission gets a `403 Forbidden` when attempting a refund via direct API call, even if the UI correctly hides the button (never trust the frontend alone to enforce permissions).
+- **Security:** Passwords hashed with a strong, slow algorithm (never plain text or fast general-purpose hashes); sessions expire; MFA available at minimum for high-privilege roles.
+
+## 7.4 Payment Initiation & Processing
+
+- **Purpose:** The core engine — accepts a payment request, routes it, and drives it through the state machine (Part 5) to a terminal state.
+- **Functional requirements:** Validate the request (amount, currency, merchant, payment method); create the transaction record; route to the correct payment-method adapter; handle the response (or lack of one) correctly per Part 4's scenario table.
+- **APIs (illustrative):** `POST /payments`, `GET /payments/{id}`, `GET /payments/{id}/status`.
+- **DB entities:** `payments`, `payment_attempts` (a payment can have multiple attempts if retried), `payment_events` (an append-only history of every state change).
+- **Events:** `payment.initiated`, `payment.success`, `payment.failed`, `payment.pending`.
+- **Security:** Never log raw card numbers or CVVs; use tokenization (Part 12) wherever the raw card data would otherwise need to be stored or passed around.
+- **QA scenarios:** All scenarios from Part 4.3; all illegal transitions from Part 5.3's matrix are rejected.
+- **Monitoring:** Success rate by payment method, average latency, timeout rate.
+- **Depends on:** Payment Method Management (7.5), Ledger (7.11), Webhook Management (7.10).
+
+## 7.5 Payment Method Management (UPI, Cards, Net Banking, Wallets)
+
+- **Purpose:** Encapsulate the specific technical integration details of each payment rail behind a common internal interface, so the core Payment Processing module (7.4) doesn't need to know UPI-specific vs. card-specific logic directly.
+- **Functional requirements per method:**
+  - **UPI:** Support both "Collect" (merchant requests, customer approves in their app) and "Intent/QR" (customer scans/clicks and pays directly) flows.
+  - **Cards:** Support the two-step authorize-then-capture flow; support 3D Secure / OTP-based authentication as mandated by RBI for card-not-present transactions **[REGULATORY — verify current requirement]**.
+  - **Net Banking:** Redirect flow to the issuing bank's own portal and back.
+  - **Wallets:** Integration with each supported wallet provider's own API.
+- **QA scenarios:** Each method's specific failure modes are tested independently (wrong UPI PIN vs. expired card vs. wallet insufficient balance are different code paths with different correct behaviors).
+
+## 7.6 Refund Management & Reversal Management
+
+- **Purpose:** Handle giving money back, correctly and traceably.
+- **Functional requirements:** Support full and partial refunds; enforce that total refunds never exceed the original amount; support reversal of unfinished (authorized-but-not-captured) payments.
+- **DB entities:** `refunds`, linked to the original `payments` record — never edits the original record.
+- **QA scenarios:** Two partial refunds that together equal the full amount are both processed correctly and the transaction is then marked fully refunded, not left ambiguous.
+
+## 7.7 Webhook Management
+
+- **Purpose:** Reliably notify merchants of transaction events asynchronously.
+- **Functional requirements:** Sign every payload (so the merchant can verify authenticity); retry failed deliveries with exponential backoff; provide a way for merchants to replay/re-fetch missed events.
+- **Security:** Use a shared secret (HMAC signature) so merchants can reject forged webhook calls.
+- **QA scenarios:** A merchant's endpoint returning `500` triggers retries on a backoff schedule, not an immediate abandon; after retries are exhausted, the event is still queryable via API so nothing is permanently lost.
+- **Failure scenarios:** Merchant endpoint down for hours — the retry schedule and eventual dead-letter handling (Part 9) must not silently drop the notification.
+
+## 7.8 Settlement
+
+- **Purpose:** Move net funds from the nodal account to each merchant's real bank account, on schedule. Full detail in Part 24.
+
+## 7.9 Reconciliation
+
+- **Purpose:** Verify internal records match the bank's own records. Full detail in Part 15.
+
+## 7.10 Ledger
+
+- **Purpose:** The permanent, auditable financial record of record. Full detail in Part 21.
+
+## 7.11 Risk & Fraud
+
+- **Purpose:** Detect and block suspicious transactions before (or shortly after) they complete.
+- **Functional requirements:** Real-time rule-based scoring (velocity checks — "too many transactions from this card in 10 minutes"), device/IP reputation, configurable thresholds that route a transaction to `APPROVE`, `CHALLENGE` (extra verification), or `BLOCK`.
+- **QA scenarios:** A transaction just above the block threshold is blocked; just below is challenged, not silently approved; legitimate customers aren't excessively blocked (false-positive rate is a real, measurable metric to track).
+
+## 7.12 Dispute / Chargeback
+
+- **Purpose:** Manage the formal process when a customer's bank forces a reversal.
+- **Functional requirements:** Track dispute status (`OPENED`, `EVIDENCE_SUBMITTED`, `WON`, `LOST`); hold the disputed amount from settlement until resolved; notify the merchant with clear deadlines for submitting evidence.
+
+## 7.13 Reporting
+
+- **Purpose:** Give merchants and internal teams visibility — transaction reports, settlement reports, tax-relevant statements.
+- **Functional requirements:** Support date-range filtering, export (CSV/PDF), and role-based access to sensitive fields.
+
+## 7.14 Notifications, Configuration, Admin Console, Merchant Dashboard, Operations Dashboard, Audit Logs
+
+These supporting modules are described together since their patterns are similar:
+- **Notifications:** Email/SMS to merchants and customers for key events (payment success, settlement completed).
+- **Configuration:** Per-merchant settings (fee %, enabled methods, settlement cycle) stored centrally, cached for performance (Part 10), invalidated correctly when changed.
+- **Admin Console / Operations Dashboard:** Internal tooling for support and operations staff — must enforce RBAC (7.3) strictly, since this is where the highest-privilege actions (manual refund, merchant suspension) happen.
+- **Merchant Dashboard:** The merchant-facing UI — see Part 19 for detailed screen-by-screen design.
+- **Audit Logs:** An immutable record of *who did what, when* — every manual refund, every merchant status change, every settings edit. Essential for both security investigations and regulatory audits.
+
+---
+
+# PART 8 — Real-World Failure Scenarios: What Can Go Wrong
+
+For each scenario: **Problem → Cause → Detection → System Behavior → Recovery → QA Test.**
+
+| # | Problem | Cause | Detection | Correct System Behavior | Recovery | QA Test |
+|---|---|---|---|---|---|---|
+| 1 | Bank timeout | Issuing bank's system is slow/overloaded | Request exceeds configured timeout | Mark `PENDING`, never assume success or failure | Poll bank status API or wait for delayed callback | Simulate a slow mock bank response, confirm status stays `PENDING`, not `FAILED` |
+| 2 | PSP/network timeout | The card/UPI network itself is degraded | Same as above | Same as above | Same as above | Same |
+| 3 | Network failure (client-side) | Customer's internet drops mid-payment | Client never receives a response, though the bank may have processed it | Backend remains authoritative; client should re-fetch status rather than assume | Client polls `GET /payments/{id}/status` on reconnect | Kill the client connection mid-flow, verify server-side state is still correct |
+| 4 | Duplicate payment | Double-click, or a naive client retry without idempotency | Same idempotency key seen twice | Return the original result, do not create a second charge | N/A — prevented, not "recovered from" | Send the same request twice with the same idempotency key, expect one charge |
+| 5 | Duplicate webhook | Network guarantees at-least-once delivery | Same event ID/transaction ID seen twice | Deduplicate by transaction ID before applying ledger effects | N/A — prevented | Send the same webhook payload twice, confirm ledger only updates once |
+| 6 | Out-of-order webhook | Network delivery isn't guaranteed to preserve order | A "failed" webhook arrives after a "success" webhook for the same transaction (or vice versa) | Only accept transitions valid per the state matrix (Part 5.3); reject/log illegal transitions rather than blindly applying them | Investigate and manually resolve flagged illegal transitions | Send webhooks in the wrong order, confirm the illegal transition is rejected |
+| 7 | Customer debited, transaction still pending | Confirmation message lost between bank and PAPG | Reconciliation (Part 15) finds a bank-side debit with no matching internal success | Reconciliation auto-resolves: complete the order or trigger refund | Automated reconciliation job, or manual ops review for edge cases | Simulate a dropped webhook, confirm nightly reconciliation catches and flags it |
+| 8 | Merchant receives duplicate callback | Retry logic on the PAPG side didn't check delivery history | Merchant's webhook log shows the same event twice | Merchants should also dedupe by event ID defensively (documented expectation), but PAPG should minimize this from its own side | N/A | Verify webhook payloads include a unique, stable event ID for the merchant's own dedup logic |
+| 9 | Database unavailable | Primary DB outage | Health checks fail | Fail closed on payment initiation (reject new payments clearly) rather than accepting requests it can't safely record | Failover to replica (Part 16), alert on-call | Chaos-test by killing the primary DB connection in a test environment |
+| 10 | Redis (cache/lock) unavailable | Cache layer outage | Health checks fail | Distributed locks and idempotency checks must have a safe fallback (e.g., fail closed rather than silently skipping the lock) | Failover to a Redis replica or a degraded-but-safe mode | Kill the cache dependency, confirm the system doesn't silently allow double-processing |
+| 11 | Kafka/queue unavailable | Messaging broker outage | Publish failures | Critical events (e.g., ledger writes) should not be lost — use durable, at-least-once delivery patterns with retry | Queue backlog processed once broker recovers | Simulate broker downtime, confirm events aren't silently dropped |
+| 12 | Payment service itself unavailable | Deployment issue, crash, overload | Health checks / uptime monitoring | Circuit breaker (Part 13) should isolate the failure and fail fast rather than hang | Auto-restart, alert, horizontal scale-out | Load test past capacity, confirm graceful degradation, not a full outage |
+| 13 | Settlement mismatch | Settlement file doesn't match internal expected payout | Automated comparison during settlement processing | Hold and flag the mismatched batch rather than paying out an unverified amount | Manual finance/ops review | Inject a deliberately wrong settlement file in a test environment |
+| 14 | Reconciliation mismatch | Internal vs. bank records disagree | Daily reconciliation job | Flag for investigation (Part 15) | Manual review, root-cause fix | Inject an intentional mismatch, confirm it's flagged, not silently ignored |
+| 15 | Incorrect fee calculation | MDR (merchant discount rate) logic bug | Fee doesn't match configured merchant rate | Should be caught by automated tests before reaching production | Recalculate and correct affected settlements | Unit test fee calculation against known merchant rate configurations |
+| 16 | Incorrect ledger entry | Software bug in ledger-writing code | Ledger doesn't balance (debits ≠ credits) | Ledger integrity checks should run continuously, not just at audit time | Corrective entry (never edit/delete the original — see Part 21) | Automated job that verifies the ledger always balances to zero |
+| 17 | Clock/timezone issue | Servers not synchronized, or timezone-naive timestamps | Settlement cutoff times inconsistent across services | Standardize all internal timestamps to UTC; only convert to local time (e.g., IST) for display | Manual correction, code fix | Test around midnight/date-boundary edge cases explicitly |
+| 18 | Race condition | Two processes update the same transaction concurrently | Inconsistent final state under load | Use row-level locking or distributed locks around every state transition | Code fix, add locking | Concurrency test: fire the same update from multiple threads simultaneously |
+| 19 | Sudden traffic spike | Flash sale, marketing campaign | Latency/error rate spikes | Auto-scaling and load shedding (Part 16) should absorb it gracefully | Scale out, queue excess load rather than crash | Load test with a simulated spike pattern, not just steady traffic |
+| 20 | Dependency failure (any external bank/network) | The bank/network itself has an outage | Elevated error/timeout rate from a specific adapter | Circuit-break that specific adapter, route to alternatives if configured, fail clearly rather than hang the whole system | Automatic recovery once the dependency's health checks pass again | Simulate one bank adapter failing while others remain healthy, confirm isolation |
+
+---
+
+# PART 9 — Technology Stack Blueprint
+
+For every technology below: what it is, why it exists, where it's used in a PAPG, alternatives, pros/cons, and when (not) to use it. **No single stack is declared "the only correct one"** — the right choice depends on team skills, existing infrastructure, and scale requirements.
+
+## 9.1 Frontend
+
+| Option | What/Why | Where Used in PAPG | When to Use | When Not To |
+|---|---|---|---|---|
+| **React** | A component-based JavaScript UI library; huge ecosystem | Merchant dashboard, checkout UI | Default choice for most teams given ecosystem size and hiring pool | If your team is already deeply invested in another framework with no strong reason to switch |
+| **Next.js** | A React framework adding server-side rendering, routing, and API routes | Public-facing checkout pages (SSR improves load speed and SEO) | When you need fast initial page loads and some server-rendered pages | Purely internal dashboards where SSR/SEO benefits don't matter as much |
+| **TypeScript** | JavaScript with static types **[TECHNICAL]** | Everywhere in the frontend (and increasingly backend too) | Almost always, in a financial product — type safety catches a large class of bugs before runtime | Very small, throwaway prototypes where the setup overhead isn't worth it |
+| **State Management** (e.g., a library like Redux/Zustand, or React's built-in Context) | Keeps UI state (what's on screen, form data) predictable and centralized | Managing checkout flow state, dashboard filters | Once app state gets complex enough that prop-drilling becomes painful | Very simple pages where local component state is enough |
+| **Design System** | A shared, consistent set of UI components and styles | Consistent look across dashboard, checkout, admin console | Any product with more than a couple of screens | — |
+
+## 9.2 Backend
+
+| Option | Strengths | Typical Fit |
+|---|---|---|
+| **Java + Spring Boot** | Mature, strongly typed, huge enterprise/fintech track record, strong transactional/ORM tooling | Large teams, regulated environments, long-lived systems where stability and hiring depth matter |
+| **Node.js + TypeScript** | Fast to develop in, same language as frontend, huge package ecosystem | Teams wanting one language across the stack, I/O-heavy services |
+| **Go** | Excellent performance, simple concurrency model, small memory footprint | High-throughput services (e.g., the core payment-processing hot path) where raw performance matters most |
+| **Python** | Fast to write, huge ecosystem for data/ML | Fraud/risk scoring services, internal tooling, reporting — less commonly the core transactional payment engine due to typically lower raw throughput per instance |
+
+**[DESIGN CHOICE]** A real PAPG can legitimately mix languages by service — e.g., Java/Spring Boot for the core ledger and payment engine (transactional strength), Go for a high-throughput webhook dispatcher, Python for a fraud-scoring service. This is normal in microservice architectures; it is not automatically "over-engineering" as long as each choice is deliberate.
+
+## 9.3 API Layer
+
+| Concept | Explanation |
+|---|---|
+| **REST** | The dominant API style for PAPG platforms — resources (`/payments`, `/refunds`) manipulated via standard HTTP verbs. Simple, cacheable, universally understood. |
+| **GraphQL** | A query language letting clients request exactly the fields they need in one call. Useful for complex dashboards fetching many related entities at once; less common for the core payment-processing APIs themselves. |
+| **Webhooks** | Outbound, server-to-server notifications (Part 7.7). |
+| **API Gateway** | A single entry point that handles routing, authentication, and rate limiting before requests reach internal services **[TECHNICAL]**. |
+| **Authentication** | API keys (simple, common for server-to-server merchant integration) or OAuth 2.0 (more complex, better for delegated/third-party access). |
+| **Rate Limiting** | Capping how many requests a client can make in a time window, to protect the system from abuse or accidental overload. |
+| **Idempotency** | Covered in depth in Part 5.4. |
+| **Versioning** | Changing an API without breaking existing integrations — commonly via a version in the URL (`/v1/payments`) or a header. |
+| **Request Validation** | Rejecting malformed requests (wrong types, missing required fields, invalid enum values) before they reach business logic. |
+| **Response Standards** | Consistent success/error shapes across every endpoint, so client code can handle errors generically. |
+
+## 9.4 Databases
+
+| Concept | Explanation |
+|---|---|
+| **PostgreSQL / MySQL** | Relational databases with strong ACID guarantees **[TECHNICAL]** — the standard choice for the core transactional/ledger data in a payments system, because financial records need strict consistency. |
+| **MongoDB** | A document database — flexible schema, good for less strictly structured data (e.g., raw webhook payload archives, logs), generally **not** the right primary store for the ledger itself, where strict relational integrity matters more than schema flexibility. |
+| **Redis** | An in-memory key-value store — covered fully in 9.5 (Caching). |
+| **Read Replicas** | Copies of the database used to serve read-heavy traffic (like reporting) without slowing down the primary write path. |
+| **Sharding** | Splitting one large database across multiple physical databases (e.g., by merchant ID range) once a single database instance can no longer handle the load. |
+| **Partitioning** | Splitting one large table into smaller physical pieces (e.g., transactions partitioned by month) for performance and easier archival, usually within a single database instance — a step before full sharding is needed. |
+| **Indexing** | Data structures that let the database find rows quickly without scanning the entire table — essential on columns like transaction ID, merchant ID, and status. |
+| **ACID** | **A**tomicity, **C**onsistency, **I**solation, **D**urability — the guarantee that a transaction either fully happens or doesn't happen at all, and that concurrent transactions don't corrupt each other **[TECHNICAL]**. |
+| **Isolation Levels** | How strictly the database prevents concurrent transactions from seeing each other's uncommitted changes — payment ledgers typically need a stricter isolation level than a typical CRUD app, to avoid subtle race-condition bugs. |
+
+**Why strong transactional guarantees matter here specifically:** if a ledger write and a payment-status update aren't part of the same atomic transaction, a crash between the two could leave the system in a state where money "moved" but the ledger doesn't show it, or vice versa. This is exactly the class of bug that turns into unexplainable financial discrepancies months later.
+
+## 9.5 Caching
+
+| Concept | Explanation |
+|---|---|
+| **Redis** | The standard in-memory cache/store for this domain **[INDUSTRY]**. |
+| **Cache-Aside** | The application checks the cache first; on a miss, reads from the database and populates the cache. The most common pattern. |
+| **Write-Through** | Writes go to the cache and the database together, keeping them always in sync at the cost of slightly slower writes. |
+| **Write-Behind** | Writes go to the cache immediately and to the database asynchronously later — faster, but risks data loss if the cache fails before the write reaches the database; rarely appropriate for financial data. |
+| **TTL** | Time-To-Live — how long a cached value is considered valid before it must be refreshed. |
+| **Cache Invalidation** | Explicitly removing/updating a cached value when the underlying data changes (e.g., a merchant's fee configuration is updated). |
+| **Distributed Locks** | Using Redis (or similar) to ensure only one process across a whole cluster performs a given critical operation at a time (Part 5.4). |
+| **What Should NOT Be Cached** | The current, authoritative status of a payment mid-flight. Caching a stale "PENDING" when the real status has already resolved to "SUCCESS" is a dangerous class of bug — always read the source of truth for anything about to trigger a financial action. |
+
+## 9.6 Messaging & Event-Driven Architecture
+
+| Concept | Explanation |
+|---|---|
+| **Kafka** | A high-throughput distributed event log **[TECHNICAL]** — well suited to PAPG's need for durable, replayable event streams (e.g., every payment state change as an event other services can consume). |
+| **RabbitMQ** | A more traditional message broker, strong at complex routing patterns, often simpler to operate at moderate scale than Kafka. |
+| **Pub/Sub** | The general pattern: publishers emit events without knowing who's listening; subscribers consume what they care about. |
+| **Consumer Groups** | Multiple instances of a service sharing the work of consuming a stream, each message processed by only one instance in the group. |
+| **Partitions** | How a topic/stream is split for parallelism — messages with the same key (e.g., the same transaction ID) typically go to the same partition to preserve their relative order. |
+| **Ordering** | Guaranteed only *within* a partition, not globally across an entire topic — a design detail that matters a lot for transaction event streams. |
+| **At-Least-Once Delivery** | The realistic guarantee most systems provide — a message might be delivered more than once, so consumers must be idempotent (Part 5.4) rather than assuming exactly-once. |
+| **"Exactly-Once" Claims** | Some systems advertise exactly-once semantics, but in practice this usually means "effectively-once *if* your consumer logic is also idempotent" — never design as if duplicate delivery is impossible. |
+| **Dead-Letter Queues** | A holding area for messages that repeatedly fail processing, so they're not lost and not endlessly retried in a tight loop, and can be manually investigated. |
+| **Retry Queues** | A queue with a delay, used to retry failed processing after a backoff period rather than immediately. |
+
+## 9.7 Load Balancing
+
+| Concept | Explanation |
+|---|---|
+| **Layer 4** | Balances traffic based on network-level info (IP, port) — fast, less "aware" of the actual HTTP request. |
+| **Layer 7** | Balances based on the actual HTTP request content (path, headers) — allows smarter routing (e.g., sending `/payments/*` to one service group and `/reports/*` to another). |
+| **NGINX** | A widely used software load balancer / reverse proxy. |
+| **Cloud Load Balancers** | Managed equivalents from AWS/Azure/GCP, removing the need to run and patch your own. |
+| **Reverse Proxy** | Sits in front of your services, forwarding client requests to the right backend instance. |
+| **Health Checks** | The load balancer periodically checks each instance is actually healthy before routing traffic to it, and stops routing to unhealthy ones. |
+| **Sticky Sessions** | Routing a given client's requests to the same backend instance repeatedly — generally best avoided for a payment API, since it works against horizontal scalability; keep services **stateless** instead (below). |
+| **Stateless Services** | Services that don't rely on any request "remembering" a specific server instance — all needed state lives in the shared database/cache, so any instance can handle any request. This is what makes horizontal scaling and failover actually work cleanly. |
+| **Failover** | Automatically routing around a failed instance/region. |
+
+## 9.8 Server / Infrastructure
+
+| Concept | Explanation |
+|---|---|
+| **Linux** | The near-universal OS for backend infrastructure. |
+| **Virtual Machines** | Full, isolated virtual computers running on shared physical hardware. |
+| **Containers (Docker)** | A lighter-weight way to package an application with everything it needs to run, consistently, anywhere **[TECHNICAL]**. |
+| **Kubernetes** | An orchestration system that runs, scales, and self-heals containerized services across a cluster of machines. |
+| **Autoscaling** | Automatically adding/removing service instances based on load. |
+| **Service Discovery** | How services find each other's network addresses dynamically, since containers/instances come and go. |
+| **Ingress** | The entry point that routes external traffic into a Kubernetes cluster. |
+| **DNS** | Translates domain names to IP addresses. |
+| **CDN** | A geographically distributed cache for static content (checkout page assets, logos) — reduces latency for users far from your primary servers. |
+| **Object Storage** | Storage for files (documents, reports, logs) not suited to a relational database — e.g., AWS S3-style storage. |
+
+## 9.9 Cloud (AWS / Azure / GCP — Equivalent Concepts)
+
+| Concept | AWS | Azure | GCP |
+|---|---|---|---|
+| Compute (VMs) | EC2 | Virtual Machines | Compute Engine |
+| Managed Kubernetes | EKS | AKS | GKE |
+| Managed Relational DB | RDS | Azure SQL / Azure DB for PostgreSQL | Cloud SQL |
+| Managed Redis | ElastiCache | Azure Cache for Redis | Memorystore |
+| Load Balancer | ELB/ALB | Azure Load Balancer | Cloud Load Balancing |
+| Object Storage | S3 | Blob Storage | Cloud Storage |
+| Secrets Management | Secrets Manager | Key Vault | Secret Manager |
+| Messaging | SQS / MSK (Kafka) | Service Bus / Event Hubs | Pub/Sub |
+| Monitoring | CloudWatch | Azure Monitor | Cloud Monitoring |
+
+**[DESIGN CHOICE]** No cloud provider is objectively "correct" for every team — the right choice usually comes down to existing team expertise, pricing negotiated at your organization's scale, and specific managed-service maturity you need.
+
+---
+
+# PART 10 — Complete DevOps Architecture
+
+## 10.1 The Full Pipeline
+
+```text
+Developer
+   ↓
+Git (feature branch)
+   ↓
+Pull Request (code review)
+   ↓
+CI Pipeline triggers
+   ↓
+Build
+   ↓
+Unit Tests
+   ↓
+API Tests
+   ↓
+Security Scan (dependency + static analysis)
+   ↓
+Docker Image built
+   ↓
+Container Registry (image stored)
+   ↓
+Deployment triggered
+   ↓
+Kubernetes / VM (rolled out)
+   ↓
+Load Balancer (traffic gradually shifted)
+   ↓
+Production
+```
+
+## 10.2 Every Component, Explained
+
+| Component | Purpose |
+|---|---|
+| **Git / GitHub / GitLab** | Version control — every change is tracked, reviewable, and revertible. |
+| **Jenkins / GitHub Actions** | CI/CD automation tools that run the pipeline above automatically on each code change. |
+| **Docker** | Packages the application into a portable, consistent image. |
+| **Kubernetes** | Runs and manages containers in production. |
+| **Helm** | A packaging tool for Kubernetes configurations, making complex deployments reusable and versioned. |
+| **Terraform** | Infrastructure-as-code — defines cloud infrastructure (servers, databases, networking) in version-controlled files instead of manual console clicks. |
+| **Secrets Management** | Storing API keys, database passwords, and encryption keys securely (never in source code) — using a dedicated secrets service (Part 9.9). |
+| **Environment Management** | Keeping dev, staging, and production configurations cleanly separated. |
+| **Blue-Green Deployment** | Running two identical production environments; traffic switches entirely from the old ("blue") to the new ("green") version at once, allowing instant rollback by switching back. |
+| **Canary Deployment** | Rolling out a new version to a small percentage of traffic first, watching for problems, then gradually increasing — safer than an all-at-once switch for high-stakes systems like payments. |
+| **Rollback** | The ability to quickly revert to the previous known-good version if something goes wrong after deployment. |
+
+**[INDUSTRY]** For a payments system specifically, canary deployment is generally preferred over an instant full cutover, because it limits the "blast radius" of any bug that slips through testing to a small fraction of real transactions rather than all of them.
+
+---
+
+# PART 11 — QA / SDET Master Strategy
+
+## 11.1 The Full Testing Pyramid for a PAPG
+
+| Layer | What It Covers | Example |
+|---|---|---|
+| **Unit Testing** | Individual functions/classes in isolation | Fee calculation logic given a specific merchant rate |
+| **API Testing** | Each API endpoint's contract, in isolation from the UI | `POST /payments` with valid/invalid payloads |
+| **Integration Testing** | Multiple internal components working together, often with mocked external dependencies | Payment service + Ledger service + a mocked bank adapter |
+| **Contract Testing** | Verifying a service's API actually matches what its consumers expect, catching breaking changes early | Merchant-facing API matches its published OpenAPI spec |
+| **UI Testing** | The actual checkout/dashboard experience | Completing a checkout flow in a real browser |
+| **End-to-End (E2E) Testing** | The full real chain, ideally against real (sandboxed) bank/network test environments | A full UPI payment from checkout click to webhook receipt |
+| **Database Testing** | Verifying data actually lands correctly, including edge cases like precision and constraints | Confirming amounts are stored as exact integers, never floats |
+| **Webhook Testing** | Delivery, retries, signature verification, deduplication | Simulating a merchant endpoint returning `500` and confirming retry behavior |
+| **Negative Testing** | Deliberately invalid inputs and states | Negative amounts, missing fields, illegal state transitions |
+| **Security Testing** | Vulnerability classes specific to this domain (Part 12) | Attempting SQL injection on a search field, replaying an old webhook signature |
+| **Performance Testing** | Load, stress, spike, soak (Part 14) | Sustained 1,000 TPS for an hour |
+| **Reliability Testing** | Chaos scenarios (Part 8, Part 16) | Killing a dependency mid-transaction |
+| **Reconciliation Testing** | Verifying the reconciliation engine actually catches mismatches | Injecting a deliberately mismatched settlement file |
+| **Settlement Testing** | Verifying payout math and timing | Confirming net settlement equals gross minus fees, exactly |
+| **Ledger Testing** | Verifying the ledger always balances | Confirming sum(debits) == sum(credits) after any test scenario |
+| **Mobile Testing** | Checkout experience on real/representative mobile devices | Small screens, slower networks, app-to-app UPI redirects |
+| **Cross-Browser Testing** | Checkout consistency across browsers | Safari, Chrome, Firefox, Edge |
+
+## 11.2 Automation Framework Design
+
+**Recommended generic project structure (illustrative — adapt to your chosen stack):**
+
+```text
+papg-automation/
+├── api-tests/
+│   ├── payments/
+│   ├── refunds/
+│   ├── webhooks/
+│   └── merchants/
+├── ui-tests/
+│   ├── checkout/
+│   └── dashboard/
+├── fixtures/            # Reusable test data setup/teardown
+├── page-objects/        # UI test abstractions (Page Object Model)
+├── api-clients/         # Reusable, typed API request wrappers
+├── test-data/           # Static and generated test data
+├── utils/                # Shared helpers (auth, assertions, retries)
+├── config/                # Environment-specific configuration
+└── reports/                # Generated test output
+```
+
+| Tool | Typical Role |
+|---|---|
+| **Playwright / Selenium** | Browser/UI automation |
+| **REST Assured / Postman (or Playwright's own API testing)** | API automation |
+| **Page Object Model** | A design pattern isolating UI structure from test logic, so a UI change only requires updating one place |
+| **Allure** | Rich, shareable test reporting |
+| **CI/CD Integration** | Running the automation suite automatically on every pull request and before every deployment |
+| **Test Environment Management** | Keeping test data and environment state clean and repeatable between runs — a common source of flaky tests when neglected |
+
+**Idempotency and retry testing specifically:** every payment-related test suite should include explicit tests that (a) send the same idempotency key twice and confirm one result, (b) simulate a timeout and confirm the correct `PENDING` handling, and (c) simulate duplicate webhook delivery and confirm no double-processing — these are the tests most teams forget, and exactly the ones that catch the bugs described in Part 8.
+
+---
+
+# PART 12 — Security
+
+## 12.1 Core Areas
+
+| Area | Explanation |
+|---|---|
+| **OWASP** | The Open Web Application Security Project — publishes the widely referenced "OWASP Top 10" list of the most common web application vulnerability classes **[INDUSTRY]**. A useful baseline checklist, not a complete security program on its own. |
+| **Authentication** | Confirming *who* is making a request (login, API keys, tokens). |
+| **Authorization / RBAC** | Confirming *what* an authenticated identity is allowed to do (Part 7.3). |
+| **MFA** | Multi-Factor Authentication — requiring a second proof of identity beyond a password, especially for high-privilege accounts. |
+| **OAuth 2.0** | A standard protocol for delegated authorization **[TECHNICAL]** — e.g., letting a third-party app act on a merchant's behalf without sharing the merchant's actual password. |
+| **JWT** | JSON Web Token — a compact, signed token format commonly used to carry authentication/authorization claims between services **[TECHNICAL]**. |
+| **TLS** | Transport Layer Security — encrypts data in transit between client and server; a PAPG should enforce this on every connection, no exceptions **[TECHNICAL]**. |
+| **Encryption at Rest** | Encrypting sensitive stored data (databases, backups, file storage) so a raw storage breach doesn't directly expose readable sensitive data. |
+| **Secrets Management** | Never storing API keys/passwords in source code; using a dedicated secrets service (Part 9.9) with tightly scoped access. |
+| **Tokenization** | Replacing sensitive data (like a full card number) with a non-sensitive substitute token that's meaningless outside the system that issued it — the actual card data is stored once, in a highly restricted vault, and everywhere else in the system only the token is used **[INDUSTRY]**. |
+| **PCI DSS** | Payment Card Industry Data Security Standard — a set of security requirements for any system that handles card data **[REGULATORY/INDUSTRY STANDARD — verify current version and applicable requirements directly against the official PCI SSC documentation]**. Tokenization (above) is one of the most effective ways to reduce how much of your own infrastructure falls under strict PCI DSS scope in the first place. |
+| **Input Validation** | Rejecting malformed or unexpected input before it reaches business logic — the first line of defense against several attack classes below. |
+| **SQL Injection** | An attack where malicious input is crafted to manipulate a database query **[TECHNICAL]**. Prevented by using parameterized queries/prepared statements, never string-concatenated SQL. |
+| **XSS (Cross-Site Scripting)** | An attack where malicious script is injected into a page viewed by other users **[TECHNICAL]**. Prevented by properly escaping/encoding any user-supplied content rendered in a UI. |
+| **CSRF (Cross-Site Request Forgery)** | Tricking a logged-in user's browser into making an unwanted request **[TECHNICAL]**. Prevented with anti-CSRF tokens and proper `SameSite` cookie settings. |
+| **SSRF (Server-Side Request Forgery)** | Tricking a server into making requests to internal/unintended destinations on the attacker's behalf **[TECHNICAL]**. Prevented by strictly validating and allow-listing any server-side outbound request destinations. |
+| **Rate Limiting** | Capping request volume per client to blunt brute-force and abuse attempts (Part 9.3). |
+| **Fraud Prevention** | Covered fully in Part 7.11. |
+| **Audit Logs** | Covered in Part 7.14 — every sensitive action recorded immutably. |
+| **Secure Webhooks** | Signing every outbound webhook (Part 7.7) so receivers can verify authenticity, and using HTTPS-only delivery. |
+| **Replay Attack Prevention** | Ensuring a captured, valid request/signature can't simply be resent later to trigger the same action again — typically solved with timestamps + nonces/idempotency keys that are checked and rejected once already used. |
+
+## 12.2 Why This Domain Demands More Than "Standard" Web Security
+
+A typical e-commerce catalog app leaking data is bad. A PAPG platform has an additional category of risk: **direct, automatable financial loss.** A missed idempotency check isn't just a bug — it's a double charge. A missed authorization check isn't just a data leak — it's an unauthorized refund. This is why security in this guide isn't a separate "add-on" section; it's referenced throughout Parts 4, 5, 7, and 8 as well.
+
+---
+
+# PART 13 — Reliability & High Availability
+
+| Concept | Explanation |
+|---|---|
+| **Redundancy** | Running multiple instances of every critical component so no single failure takes down the system. |
+| **Failover** | Automatically switching to a healthy redundant instance/region when the primary fails. |
+| **Health Checks** | Continuous automated checks confirming a service instance is actually working, not just running. |
+| **Circuit Breaker** | A pattern that stops calling a failing dependency after a threshold of failures, failing fast instead of piling up slow/hanging requests, and periodically testing if the dependency has recovered **[TECHNICAL]**. |
+| **Retry (with Exponential Backoff)** | Retrying a failed operation, waiting progressively longer between attempts, to avoid hammering an already-struggling dependency. |
+| **Timeout** | A hard limit on how long to wait for a response before giving up and handling it as a failure/pending case. |
+| **Bulkhead** | Isolating resources (e.g., separate connection pools per dependency) so one failing dependency can't exhaust resources needed by unrelated healthy operations. |
+| **Graceful Degradation** | Continuing to serve core functionality even when a non-critical dependency is down (e.g., payments still work even if the analytics/reporting service is unavailable). |
+| **Multi-AZ** | Running infrastructure across multiple physically separate data centers within one region, so a single data center outage doesn't cause a full outage. |
+| **Multi-Region** | Running infrastructure across geographically distant regions, protecting against a region-wide event. |
+| **Disaster Recovery (DR)** | The overall plan and systems for recovering from a major failure. |
+| **Backup / Restore** | Regularly saved copies of critical data, and a tested process to actually restore from them. |
+| **RPO (Recovery Point Objective)** | How much data loss (measured in time) is acceptable in a disaster — e.g., "at most 5 minutes of transactions." |
+| **RTO (Recovery Time Objective)** | How long the system is allowed to be down before it must be restored. |
+
+**Realistic PAPG failure scenario applying these concepts:** the primary database region goes fully offline. A well-designed system fails over to a standby in a different region within its defined RTO, with data loss bounded by its defined RPO — and this entire sequence should be something the team has actually tested, not just documented on paper.
+
+---
+
+# PART 14 — Performance Engineering
+
+## 14.1 Key Metrics
+
+| Metric | Meaning |
+|---|---|
+| **TPS** | Transactions Per Second — the core payments-domain throughput metric. |
+| **RPS** | Requests Per Second — broader, covers all API traffic, not just completed transactions. |
+| **Latency** | How long a single request takes. |
+| **P50 / P90 / P95 / P99** | Percentile latency — P99 means "99% of requests were faster than this value." **P99 matters more than average latency** in payments, because it represents your worst realistic customer experience, not your typical one. |
+| **Throughput** | Total volume of work processed over time. |
+| **Concurrency** | How many requests are being handled simultaneously. |
+| **Connection Pools** | A managed, reusable set of database/network connections, avoiding the overhead of creating a new connection per request. |
+| **Queue Depth** | How many items are waiting to be processed — a growing queue depth is an early warning sign of a system falling behind. |
+| **Backpressure** | Deliberately slowing down or rejecting new work when the system is overloaded, rather than accepting more than it can handle and collapsing. |
+
+## 14.2 Types of Performance Tests
+
+| Test Type | Purpose |
+|---|---|
+| **Load Test** | Confirm the system handles its *expected* normal traffic correctly. |
+| **Stress Test** | Push well beyond expected traffic to find the actual breaking point. |
+| **Spike Test** | Sudden, sharp traffic increase (e.g., a flash sale) — tests how gracefully the system absorbs it. |
+| **Soak Test** | Sustained load over a long period (hours), catching issues that only appear over time — memory leaks, slow connection-pool exhaustion. |
+| **Capacity Test** | Determines the maximum sustainable throughput before performance degrades unacceptably. |
+
+## 14.3 Answering the Real Questions
+
+> **"Can this PAPG process 100 TPS?"**
+Run a load test at 100 TPS sustained for a meaningful duration (not just a few seconds) and measure whether P95/P99 latency and error rate stay within your defined targets throughout.
+
+> **"What happens at 500 TPS?"**
+Run a stress test ramping toward 500 TPS. Watch which component degrades first (database connection pool exhaustion? a specific downstream bank adapter? CPU on a particular service?) — that component is your actual current bottleneck, not a guess.
+
+> **"How do we identify the bottleneck?"**
+Combine load testing with observability (Part 17): correlate the exact moment latency/errors spike with CPU, memory, database query time, queue depth, and connection pool usage on each individual service, to pinpoint which one saturates first.
+
+**[INDUSTRY]** JMeter is a long-standing, widely used open-source tool for this kind of load testing; k6 and Locust are common modern alternatives, particularly popular with teams that prefer writing test scenarios as code.
+
+---
+
+# PART 15 — Reconciliation
+
+## 15.1 The Flow
+
+```text
+Internal Transaction Records
+        ↓
+Bank / PSP's Own Transaction Records
+        ↓
+Settlement File (from the bank/network)
+        ↓
+Matching Engine (compares both sides)
+        ↓
+   ┌────┴────┐
+   ▼         ▼
+Matched   Mismatch
+              ↓
+        Investigation
+              ↓
+         Resolution
+```
+
+## 15.2 Reconciliation Types
+
+| Type | Explanation |
+|---|---|
+| **Same-Day Reconciliation** | Comparing records for transactions completed that same day, where the rail supports near-real-time settlement data. |
+| **T+1 Reconciliation** | Comparing against a settlement file the bank provides the next business day — common for card and NEFT-based flows. |
+| **File-Based Reconciliation** | The bank periodically sends a batch file (CSV/fixed-width/etc.) that's parsed and compared. |
+| **API-Based Reconciliation** | Querying the bank/network's API directly for transaction status, rather than waiting for a batch file. |
+
+## 15.3 Mismatch Categories
+
+| Mismatch Type | What It Means |
+|---|---|
+| **Transaction Mismatch** | A transaction exists on one side but not the other entirely. |
+| **Amount Mismatch** | The same transaction ID shows a different amount on each side. |
+| **Status Mismatch** | Internal records say `SUCCESS`, the bank's file says failed, or vice versa. |
+| **Missing Transaction** | The bank shows a transaction the internal system has no record of at all — a serious flag, potentially indicating a lost webhook (Part 8, scenario 7). |
+| **Duplicate Transaction** | The same transaction appears to have been recorded/settled more than once. |
+| **Settlement Mismatch** | The amount actually paid out doesn't match what was expected based on internal calculations. |
+
+Every mismatch category above should have an automated detection rule and a defined resolution owner (usually a Finance Operations role) — an unreconciled mismatch left unresolved is, in effect, unexplained money.
+
+---
+
+# PART 16 — Settlement
+
+## 16.1 Core Concepts
+
+| Concept | Explanation |
+|---|---|
+| **Settlement Cycle** | How often net funds are paid out to merchants — commonly T+1 (next business day) but can be configured differently by merchant risk tier. |
+| **Gross Settlement** | Paying out the full transaction amount, with fees invoiced/collected separately. |
+| **Net Settlement** | Paying out the transaction amount *minus* fees in a single payout — the more common model **[INDUSTRY]**. |
+| **Merchant Discount Rate (MDR)** | The fee percentage the PA charges the merchant on each transaction. |
+| **Settlement Reports** | Statements showing merchants exactly what was settled and why (gross amount, fees deducted, refunds netted out). |
+| **Settlement Failures** | Covered in Part 8, scenario 13. |
+
+## 16.2 A Simple Numerical Example [ILLUSTRATIVE]
+
+A merchant processes three transactions in one settlement cycle:
+
+| Transaction | Gross Amount | MDR (2%, illustrative rate) | Net |
+|---|---|---|---|
+| Order #1 | ₹1,000.00 | ₹20.00 | ₹980.00 |
+| Order #2 | ₹500.00 | ₹10.00 | ₹490.00 |
+| Order #3 (later fully refunded) | ₹250.00 | — (fee typically reversed with the refund) | ₹0.00 |
+| **Total settled to merchant** | | | **₹1,470.00** |
+
+This is a deliberately simplified illustration — a real settlement report also accounts for partial refunds, any applicable taxes on the fee itself, and rolling reserves held back for risk purposes, all covered conceptually elsewhere in this guide.
+
+---
+
+# PART 17 — ISO 20022
+
+## 17.1 What It Is and Why It Exists
+
+**ISO 20022** is an international standard for financial messaging **[REGULATORY/INDUSTRY STANDARD — maintained by the International Organization for Standardization; verify current scope at iso20022.org]**. Before standards like this existed, every bank and network had its own proprietary message formats, making cross-border and cross-network communication difficult. ISO 20022 defines a common, structured way to describe financial messages — who's paying whom, how much, in what currency, with what reference — so different systems can understand each other.
+
+## 17.2 Message Structure Basics
+
+ISO 20022 messages are typically structured XML (though JSON representations exist in some modern implementations) with a **Business Application Header** (routing/sender/receiver metadata) plus a body describing the actual business content.
+
+| Message Family | Prefix | Used For |
+|---|---|---|
+| `pain` | Payment Initiation | Customer-to-bank payment instructions |
+| `pacs` | Payment Clearing and Settlement | Bank-to-bank payment messages |
+| `camt` | Cash Management | Account statements, balance reporting |
+
+**Important distinction:** ISO 20022 is a *message format standard*, not a payment network itself and not a regulatory body. A payment rail (like RTGS) might *use* ISO 20022-formatted messages internally, but ISO 20022 itself doesn't move money or make rules about who's allowed to move it — that's the role of the network operator (like NPCI or RBI) and the regulator (RBI), respectively. Don't conflate the three.
+
+## 17.3 Why a PAPG Engineer Should Care
+
+If your platform integrates with banking rails that use ISO 20022 formatting internally, correctly parsing and generating these structured messages (with fields like transaction reference, end-to-end ID, and remittance information) becomes part of your bank-integration adapter layer (Part 9.2's "Bank Adapter" concept) — getting field mappings wrong here is a common source of reconciliation mismatches (Part 15).
+
+---
+
+# PART 18 — API Design
+
+## 18.1 Example Endpoint Set [ILLUSTRATIVE — generic, fictional API design for learning purposes]
+
+```text
+POST   /v1/payments
+GET    /v1/payments/{id}
+GET    /v1/payments/{id}/status
+POST   /v1/payments/{id}/refund
+POST   /v1/webhooks
+GET    /v1/settlements
+GET    /v1/reconciliation
+```
+
+## 18.2 One Endpoint, Fully Specified
+
+**`POST /v1/payments`**
+
+*Purpose:* Initiate a new payment for an existing order.
+
+*Request headers:*
+```text
+Authorization: Bearer <api_key>
+Idempotency-Key: <client-generated unique string>
+Content-Type: application/json
+```
+
+*Request body [ILLUSTRATIVE]:*
+```json
+{
+  "order_id": "order_a1b2c3",
+  "amount": 99900,
+  "currency": "INR",
+  "method": "upi",
+  "vpa": "customer@examplebank"
+}
+```
+*(Note: `amount` is in paise — the smallest currency unit — as an integer, never a decimal, per the paise-invariant rule introduced in Part 1.6 and expanded in Part 21.)*
+
+*Success response (`201 Created`) [ILLUSTRATIVE]:*
+```json
+{
+  "id": "pay_x9y8z7",
+  "order_id": "order_a1b2c3",
+  "status": "initiated",
+  "amount": 99900,
+  "currency": "INR",
+  "method": "upi",
+  "created_at": "2026-01-15T10:30:00Z"
+}
+```
+
+*Validation error (`422 Unprocessable Entity`) [ILLUSTRATIVE]:*
+```json
+{
+  "error": {
+    "code": "INVALID_AMOUNT",
+    "description": "Amount must be a positive integer representing paise.",
+    "field": "amount"
+  }
+}
+```
+
+*Idempotency behavior:* a repeat request with the same `Idempotency-Key` returns the original `201` response unchanged, rather than creating a second payment attempt.
+
+*Retry behavior:* on a `5xx` response or a timeout, clients should retry with the **same** idempotency key, using exponential backoff.
+
+*Security considerations:* the API key must be scoped to a specific merchant; raw card details (for the `card` method variant) should never appear in this request body directly in a well-designed system — instead, a client-side tokenization step (Part 12) exchanges card details for a token first.
+
+The remaining endpoints (`GET /payments/{id}`, `POST /payments/{id}/refund`, `POST /webhooks`, `GET /settlements`, `GET /reconciliation`) follow the same documentation shape — purpose, request, response, headers, auth, idempotency where relevant, validation and error responses, HTTP status codes, retry behavior, and security notes — and map directly onto the modules described in Part 7.
+
+---
+
+# PART 19 — Frontend Product Design
+
+## 19.1 Merchant Dashboard — Key Screens
+
+| Screen | What the User Sees / Does |
+|---|---|
+| **Payment Dashboard** | An overview: today's volume, success rate, recent transactions at a glance. |
+| **Transaction Details** | Drill into one transaction: full state history, amount, method, customer reference, any linked refunds/disputes. |
+| **Refund Screen** | Select a transaction, choose full or partial refund, confirm — with the remaining refundable amount clearly shown. |
+| **Settlement Screen** | See upcoming and past settlement batches, with a clear breakdown of gross amount, fees, and net payout. |
+| **Reconciliation Screen** (internal/ops-facing, sometimes also merchant-facing at a summary level) | Flagged mismatches, their status, and resolution history. |
+| **Reports** | Filterable, exportable transaction and settlement reports. |
+| **API Credentials** | Generate/rotate API keys, view webhook secret. |
+| **Webhook Configuration** | Set the endpoint URL, choose which events to receive, view delivery logs/retry status. |
+| **User / RBAC Management** | Invite team members, assign roles (Part 7.3). |
+| **Admin Console** (internal staff only) | Merchant management, manual intervention tools, system-wide monitoring — gated behind the strictest RBAC tier. |
+
+## 19.2 A Representative UX Flow: Issuing a Refund
+
+1. Merchant user navigates to Transaction Details for a specific successful payment.
+2. Clicks "Refund." The UI shows the original amount and any already-refunded amount, computing the maximum refundable remainder.
+3. User enters a refund amount (defaulting to the full remaining amount) and an optional reason.
+4. UI calls `POST /v1/payments/{id}/refund` with an idempotency key.
+5. On success, the transaction detail updates to show `PARTIALLY_REFUNDED` or `REFUNDED`, and a webhook fires to notify any integrated systems.
+6. If the user without refund permission (Part 7.3) attempts this, the button is hidden in the UI **and** the backend independently rejects the API call with `403` — never rely on hiding a button as the only enforcement.
+
+---
+
+# PART 20 — Complete Development Roadmap
+
+## 20.1 The 12 Phases
+
+| Phase | Focus | Depends On |
+|---|---|---|
+| **1. Foundation** | Core infrastructure: repo structure, CI/CD skeleton, base database schema, environment setup | — |
+| **2. Merchant Management** | Onboarding, KYC, RBAC | Phase 1 |
+| **3. Payment APIs** | The API contract layer — `POST /payments` and friends, before full processing logic exists | Phase 2 |
+| **4. Payment Processing** | Real integration with at least one payment method (commonly UPI first, given its dominance in Indian consumer payments) | Phase 3 |
+| **5. Ledger** | The double-entry ledger engine — arguably the single most important phase to get *architecturally* right early, since everything downstream depends on it | Phase 4 |
+| **6. Refunds** | Refund and reversal flows | Phase 5 |
+| **7. Settlement** | Batch payout logic | Phase 5, 6 |
+| **8. Reconciliation** | Matching engine against bank settlement files | Phase 7 |
+| **9. Reporting** | Merchant and internal reporting | Phase 5 onward |
+| **10. Risk & Security** | Fraud scoring, full security hardening, PCI-relevant controls | Can begin in parallel from Phase 1, but must be complete before real transaction volume |
+| **11. Performance** | Load/stress testing and optimization at realistic scale | Requires most functional phases substantially complete |
+| **12. Production Infrastructure** | Full HA/DR setup, observability, on-call readiness | Alongside/after Phase 11, before real launch |
+
+## 20.2 Why This Order
+
+Phases 1–5 build the absolute non-negotiable core: without merchant management, you have no one to process payments for; without a correct ledger, every phase after it inherits a foundational bug. Security and QA (Phase 10, and testing throughout) are shown as parallel tracks rather than a single late phase specifically **because bolting security and testing on at the end of a financial system is a well-documented anti-pattern** — by the time Phase 10 formally starts, security-relevant decisions (how data is stored, how auth works) should already be right, not retrofitted.
+
+---
+
+# PART 21 — Database & Ledger Design
+
+## 21.1 Why Financial Systems Need Careful Accounting
+
+A normal app can often get away with directly updating a "balance" field. A financial system cannot — if a bug corrupts that single balance field, there's no way to reconstruct how it got that way. This is why real financial systems use a **ledger**: an append-only, permanent history of every individual movement, from which the current balance is always *derived*, never directly stored as the source of truth.
+
+## 21.2 Double-Entry Ledger Concepts
+
+| Concept | Meaning |
+|---|---|
+| **Debit / Credit** | Every financial event is recorded as a matched pair — money leaving one account (debit) and arriving in another (credit) **[TECHNICAL/ACCOUNTING FUNDAMENTAL]**. |
+| **Balance** | Always calculated by summing an account's credits minus its debits — never stored and directly edited. |
+| **Transaction Journal** | The full, ordered history of every debit/credit pair ever recorded. |
+| **Immutable Records** | Once written, a ledger entry is never edited or deleted — a correction is made by adding a *new*, offsetting entry, preserving a complete, honest history (directly relevant to the refund handling described in Part 4.3 and Part 7.6). |
+| **Reconciliation** | Made dramatically easier by a proper ledger, since every movement has a clear, permanent record to compare against the bank's own records (Part 15). |
+
+## 21.3 Example Generic Schema [ILLUSTRATIVE]
+
+```text
+merchants
+├── id (PK)
+├── name
+├── status  (PENDING | ACTIVE | SUSPENDED | REJECTED)
+├── created_at
+
+payments
+├── id (PK)
+├── order_id
+├── merchant_id (FK → merchants.id)
+├── amount_paise (BIGINT — never a float)
+├── currency
+├── method
+├── status  (per the state machine in Part 5)
+├── created_at
+├── updated_at
+
+payment_events
+├── id (PK)
+├── payment_id (FK → payments.id)
+├── from_status
+├── to_status
+├── occurred_at
+├── source  (e.g., "bank_webhook", "internal_timeout_job")
+
+ledger_entries
+├── id (PK)
+├── payment_id (FK → payments.id, nullable for non-payment entries like fee adjustments)
+├── account       (e.g., "nodal_account", "merchant_payable", "pa_revenue")
+├── entry_type    (DEBIT | CREDIT)
+├── amount_paise
+├── created_at
+├── immutable — no UPDATE or DELETE permitted at the application layer
+
+refunds
+├── id (PK)
+├── payment_id (FK → payments.id)
+├── amount_paise
+├── status
+├── created_at
+
+settlements
+├── id (PK)
+├── merchant_id (FK → merchants.id)
+├── period_start
+├── period_end
+├── gross_amount_paise
+├── fee_amount_paise
+├── net_amount_paise
+├── status
+```
+
+**Design notes:**
+- `amount_paise` is an integer everywhere — no floating-point currency values, anywhere, ever (Part 1.6).
+- `payment_events` is the audit trail for the state machine in Part 5 — every transition, not just the current status, is recorded.
+- `ledger_entries` is intentionally append-only at the application level — this is what makes the ledger trustworthy for both reconciliation and regulatory audit.
+
+---
+
+# PART 22 — Team Structure
+
+| Role | Core Responsibility |
+|---|---|
+| **Product Manager** | Owns the "what and why" — prioritizes features against business goals. |
+| **Business Analyst** | Translates business needs into detailed requirements (Part 6). |
+| **Backend Engineer** | Builds the core services — payment processing, ledger, settlement, APIs. |
+| **Frontend Engineer** | Builds the checkout experience and dashboards. |
+| **QA / SDET** | Owns test strategy and automation across every layer in Part 11. |
+| **Performance Engineer** | Owns load/stress testing and capacity planning (Part 14) — sometimes a specialization within QA rather than a fully separate role, depending on team size. |
+| **DevOps Engineer** | Owns CI/CD, deployment automation (Part 10). |
+| **Cloud Engineer** | Owns cloud infrastructure provisioning and cost/architecture decisions (Part 9.9). |
+| **Security Engineer** | Owns the security program (Part 12) — threat modeling, vulnerability management, incident response. |
+| **Data Engineer** | Owns data pipelines feeding reporting/analytics (Part 7.13) without impacting the core transactional path. |
+| **DBA (Database Administrator)** | Owns database performance, backup/restore reliability, schema evolution. |
+| **SRE (Site Reliability Engineer)** | Owns production reliability, on-call response, incident postmortems (Parts 13, 16). |
+| **Architect** | Owns overall system design coherence across all the above. |
+| **Compliance / Risk Specialist** | Owns the regulatory relationship — RBI filings, KYC/AML policy, audit readiness (Parts 2, 3, 7.11). |
+
+A very small team building an early prototype will naturally have one person wearing several of these hats at once — that's normal and expected at that stage. As the platform approaches handling real transaction volume, the roles around ledger correctness, security, and compliance in particular should not remain permanently understaffed.
+
+---
+
+# PART 23 — Cost & Infrastructure Thinking
+
+**[ILLUSTRATIVE ONLY — these are conceptual cost *drivers*, not real prices. Actual costs vary enormously by cloud provider, region, negotiated pricing, and scale, and change over time. Never treat any number below as a real quote.]**
+
+| Cost Driver | Why It Grows |
+|---|---|
+| **Compute** | More transaction volume → more service instances needed |
+| **Database** | Transaction/ledger data grows continuously and rarely shrinks; read replicas add cost linearly |
+| **Storage** | Documents, logs, and archived records accumulate over time |
+| **Network** | Data transfer between services/regions, and to end users |
+| **Logs & Monitoring** | High-cardinality logging (e.g., logging every field of every request) can become surprisingly expensive at scale |
+| **Kubernetes** | Cluster management overhead, plus the underlying compute it schedules |
+| **Messaging (Kafka/RabbitMQ)** | Broker infrastructure scales with event volume and retention period |
+| **CDN** | Scales with static asset traffic volume |
+| **Security Services** | WAF, vulnerability scanning, secrets management, and audit tooling all typically carry their own cost |
+
+**The general principle:** the two biggest, easiest-to-underestimate cost drivers in a payments system specifically tend to be (a) database costs, because financial data legally often can't simply be deleted after a short retention window, and (b) observability/logging costs, because payment systems need unusually thorough logging for both debugging and audit purposes.
+
+---
+
+# PART 24 — Complete Sample Architecture
+
+```text
+                              INTERNET
+                                 │
+                                 ▼
+                            CDN / WAF
+                                 │
+                                 ▼
+                          Load Balancer
+                                 │
+                ┌────────────────┴────────────────┐
+                ▼                                  ▼
+           API Gateway                      Web Application
+        (auth, rate limiting)              (checkout, dashboard)
+                │
+                ▼
+          Authentication Service
+                │
+                ▼
+           Payment Service
+                │
+      ┌─────────┼──────────┐
+      ▼         ▼          ▼
+   Ledger     Risk      Webhook
+  Service    Service   Dispatcher
+      │         │          │
+      └─────────┼──────────┘
+                 ▼
+              Event Bus (Kafka)
+                 │
+      ┌──────────┼───────────┐
+      ▼          ▼           ▼
+ Settlement  Reconciliation  Reporting
+   Service      Service       Service
+      │
+      ▼
+ Databases (Postgres) / Cache (Redis) / Object Storage
+```
+
+**Component-by-component explanation:**
+- **CDN/WAF:** Serves static assets fast and filters obviously malicious traffic before it reaches your infrastructure.
+- **Load Balancer:** Distributes traffic across healthy instances (Part 9.7).
+- **API Gateway:** Single entry point enforcing authentication and rate limits before anything reaches internal services (Part 9.3).
+- **Authentication Service:** Verifies identity for both merchant-side and internal users (Part 7.3).
+- **Payment Service:** The core orchestrator — implements the state machine (Part 5) and drives the payment lifecycle (Part 4).
+- **Ledger Service:** Records every financial movement immutably (Part 21).
+- **Risk Service:** Scores transactions in real time (Part 7.11).
+- **Webhook Dispatcher:** Delivers async notifications to merchants (Part 7.7).
+- **Event Bus:** Decouples services — the Payment Service doesn't need to know who's listening for its events, it just publishes them (Part 9.6).
+- **Settlement / Reconciliation / Reporting Services:** Consume events asynchronously to do their respective jobs without slowing down the real-time payment path.
+- **Databases/Cache/Storage:** The persistence layer underneath everything (Part 9.4, 9.5).
+
+---
+
+# PART 25 — Complete Test Case Library
+
+For each area, representative test cases with their **testing intent** explained — not just a checklist, but *why* each test matters.
+
+## 25.1 Merchant Onboarding
+- Valid PAN/GST → onboarding proceeds. *Intent: confirms the happy path works before testing edge cases.*
+- Duplicate PAN across two merchant applications → rejected. *Intent: prevents the same legal entity being onboarded twice, which would corrupt settlement routing.*
+- Merchant attempts to accept a payment before activation → blocked. *Intent: confirms the activation gate is actually enforced at the API level, not just hidden in the UI.*
+
+## 25.2 Login & RBAC
+- User without refund permission calls the refund API directly → `403`. *Intent: confirms authorization is enforced server-side, not just UI-side.*
+- Session expires after the configured timeout → subsequent requests are rejected. *Intent: limits the window an abandoned, logged-in session could be misused.*
+
+## 25.3 Payment Initiation (UPI example)
+- Valid VPA + correct PIN → `SUCCESS`. *Intent: happy path.*
+- Same idempotency key sent twice → one payment created, both responses identical. *Intent: the single most important test class in this whole guide — prevents double-charging.*
+- Amount `0` or negative → rejected before any bank call is made. *Intent: confirms input validation happens before wasting a call to an external network.*
+- Customer doesn't respond to the UPI collect request within the timeout window → transitions `PENDING` → `FAILED`, no money moved. *Intent: confirms the timeout path is handled explicitly, not left to hang indefinitely.*
+
+## 25.4 Cards
+- Valid card + correct OTP → `AUTHORIZED` then `SUCCESS` after capture. *Intent: confirms the two-step auth/capture flow works correctly end to end.*
+- Authorization not captured within the allowed window → auto-voided. *Intent: confirms held customer funds aren't left indefinitely blocked.*
+
+## 25.5 Net Banking
+- Customer closes the browser mid-redirect, but the bank actually completed the debit → reconciliation later detects and resolves it. *Intent: this exact scenario is Part 8's scenario 7, and it's one of the most financially dangerous if untested.*
+
+## 25.6 Refund
+- Refund amount exceeds original transaction → rejected. *Intent: prevents accidentally paying out more than was ever collected.*
+- Two partial refunds summing to the full amount → transaction correctly shows fully refunded. *Intent: confirms partial-refund accounting is precise, not approximate.*
+
+## 25.7 Reversal
+- Authorized-but-not-captured payment is cancelled → funds released, no ledger credit ever created. *Intent: confirms a reversal genuinely never became "money moved" in the first place.*
+
+## 25.8 Webhook
+- Merchant endpoint returns `500` → retried per the configured backoff schedule. *Intent: confirms transient merchant-side outages don't cause permanently lost notifications.*
+- Same webhook delivered twice (simulating at-least-once delivery) → merchant-side dedup is possible via a stable event ID. *Intent: confirms the contract with merchants actually supports safe deduplication.*
+
+## 25.9 Settlement
+- Settlement batch net amount = sum of gross transaction amounts minus fees minus refunds in the period, exactly. *Intent: catches any silent miscalculation before real money moves to a merchant's real bank account.*
+
+## 25.10 Reconciliation
+- A transaction present in the bank's settlement file but missing internally → flagged as a mismatch requiring investigation, not silently ignored. *Intent: this is the actual safety net that catches every "lost webhook" scenario across the whole system.*
+
+## 25.11 Ledger
+- After any sequence of test scenarios, `sum(all debit entries) == sum(all credit entries)`. *Intent: the ledger's fundamental invariant — if this ever fails, something in the system is financially inconsistent.*
+
+## 25.12 Reports
+- A report filtered to a specific date range includes exactly the transactions in that range, no more, no fewer, across a timezone boundary. *Intent: catches the timezone-handling bug class described in Part 8, scenario 17.*
+
+## 25.13 API (General Contract)
+- Every documented error response actually matches the documented shape and HTTP status code. *Intent: confirms client integrations built against the docs won't break unexpectedly.*
+
+## 25.14 Security
+- Attempting SQL injection via a search/filter field → safely rejected/escaped, no query manipulation possible. *Intent: standard baseline security regression test.*
+- A webhook signature is intentionally tampered with → the receiver-side verification (documented for merchants) would reject it — verify the signing mechanism itself produces a signature that changes if the payload changes at all.
+
+## 25.15 Performance
+- Sustained load at the target TPS for at least the length of a realistic peak traffic window (not just a few seconds) → P99 latency and error rate stay within defined targets throughout. *Intent: short load-test bursts hide problems (like connection pool exhaustion) that only appear under sustained load.*
+
+## 25.16 Failure Scenarios
+- Every row of Part 8's table has a corresponding automated or documented manual test. *Intent: this table is, in effect, a checklist — treat it as one.*
+
+---
+
+# PART 26 — Complete PAPG Glossary
+
+| Term | Simple Meaning | Technical Meaning | Example | Where Used |
+|---|---|---|---|---|
+| **Acquirer** | The bank on the merchant's side | The bank/institution that receives interbank credit and routes it toward the PA/merchant | ICICI Bank holding a PA's nodal account | Part 2, 3 |
+| **Authorization** | The bank saying "yes, this can proceed" and holding the money | Approval and provisional fund-blocking step, distinct from capture | Card auth approved before capture | Part 4, 9.5 |
+| **Backpressure** | Slowing down instead of collapsing | Deliberately rejecting/delaying new work when a system is overloaded | Rejecting new requests once a queue passes a threshold | Part 14 |
+| **BBPS** | A standard way to pay any registered bill | Bharat Bill Payment System, operated by NPCI | Paying an electricity bill through any BBPS-enabled app | Part 2 |
+| **Capture** | Actually taking the held money | The second step of a card transaction, moving funds after authorization | Merchant captures ₹999 after shipping the order | Part 4 |
+| **Chargeback** | The bank forces your money back to the customer | A dispute-driven, issuer-initiated forced reversal | Customer disputes a charge with their bank, bank reverses it | Part 3, 7.12 |
+| **Circuit Breaker** | Stop calling something that's clearly broken | A pattern that stops calls to a failing dependency after a failure threshold | Payment service stops calling a hung bank adapter | Part 13 |
+| **Correlation ID** | A single ID to trace one request everywhere | A unique identifier attached to a request and propagated through every service it touches, for tracing | Following one payment's journey across five microservices in logs | Part 17-equivalent monitoring concept |
+| **Debit / Credit** | Money out / money in | The two matched sides of every double-entry ledger record | ₹1,000 debited from nodal, ₹1,000 credited to merchant payable | Part 21 |
+| **Dispute** | A formal disagreement about a transaction | The managed process around a contested payment | Merchant vs. customer disagreement over delivery | Part 3, 7.12 |
+| **Escrow / Nodal Account** | A safe holding account for customer money | An RBI-regulated ring-fenced account a PA must use to hold customer funds before settlement | Customer's ₹1,000 sits here overnight before merchant payout | Part 3 |
+| **Idempotency Key** | A "don't do this twice" tag | A unique client-generated value the server uses to detect and safely handle repeat requests | Prevents a double-click from creating two charges | Part 5, 9.3 |
+| **Issuer** | The customer's own bank | The bank that issued the customer's card/account and authenticates/debits them | HDFC Bank debiting a customer's account | Part 2, 3 |
+| **KYC / KYB** | Proving who you really are | Identity/business verification processes required before onboarding | Verifying a merchant's PAN and GST certificate | Part 7.2 |
+| **Ledger** | The official financial diary | An immutable, append-only record of every debit/credit | Every payment, refund, and fee ever recorded | Part 21 |
+| **MDR** | The fee a merchant pays per transaction | Merchant Discount Rate — the percentage fee charged by the PA | 2% fee on a ₹1,000 sale | Part 16 |
+| **Nodal Account** | See Escrow Account | — | — | Part 3 |
+| **NPCI** | India's payment-rail builder | National Payments Corporation of India — builds/operates UPI, IMPS, RuPay, and more | Runs the UPI switch | Part 2 |
+| **PA (Payment Aggregator)** | The company holding your payment money briefly | A licensed entity collecting/holding/settling customer funds on behalf of merchants | The entity operating the nodal account | Part 3 |
+| **PCI DSS** | Card-data security rulebook | Payment Card Industry Data Security Standard | Applies to any system storing/processing card numbers | Part 12 |
+| **PG (Payment Gateway)** | The technology that routes your payment | A software layer that captures, encrypts, and routes payment requests, never holding funds | The checkout API/SDK | Part 3 |
+| **PSP** | Umbrella term for a payment company | Any entity offering payment services — may be a PG, a PA, or both | "OpenPAPG is a PSP" | Part 2 |
+| **RBI** | India's top financial regulator | Reserve Bank of India | Issues the PA license | Part 2 |
+| **Reconciliation** | Double-checking the books agree | Comparing internal and bank-side records for mismatches | Nightly job comparing 50,000 transactions | Part 15 |
+| **Refund** | Giving completed payment money back | Returning some/all of a successful transaction's funds | Customer returns a product | Part 4, 7.6 |
+| **Reversal** | Cancelling an unfinished payment | Cancelling before funds fully move (e.g., voiding an authorization) | Order cancelled before card capture | Part 4, 7.6 |
+| **RuPay** | India's own card network | NPCI-operated domestic card network, an alternative to Visa/Mastercard | A RuPay debit card | Part 2 |
+| **Settlement** | Handing the final money to the merchant | Moving net funds from the nodal account to the merchant's real account | Next-day payout of ₹1,470 | Part 24 |
+| **Sub-merchant** | A smaller seller under a bigger platform | An entity onboarded through a parent marketplace/platform | An individual shop inside a larger marketplace | Part 3 |
+| **Tokenization** | Replacing sensitive data with a safe stand-in | Substituting a card number with a non-sensitive reference token | Card number never stored outside the vault | Part 12 |
+| **TPS** | Transactions per second | The core payments throughput metric | "This system handles 500 TPS" | Part 14 |
+| **UPI** | India's instant bank-to-bank payment system | Unified Payments Interface, run by NPCI | Paying `name@bank` directly | Part 2 |
+| **Webhook** | An automatic "here's what happened" message to your server | A server-to-server, event-driven HTTP notification | `payment.success` sent to the merchant's backend | Part 4, 7.7 |
+
+*(This glossary intentionally covers the terms actually used throughout this guide. Add to it as your own team's vocabulary grows — a living glossary is more useful than a frozen one.)*
+
+---
+
+# PART 27 — Learning Path
+
+```text
+Stage 1: Payment Fundamentals (Parts 1–3)
+   ↓  What to learn: money movement, PG vs PA, core vocabulary
+   ↓  Why: everything else depends on these being solid
+   ↓  Prerequisite: none
+   ↓  Exercise: explain PG vs PA to someone else in your own words, using the tea-stall example
+   ↓  Outcome: you can correctly use every term in Part 3's vocabulary table
+
+Stage 2: Indian Payment Ecosystem (Part 2, revisited deeper)
+   ↓  What: RBI, NPCI, UPI/IMPS/NEFT/RTGS, cards, wallets
+   ↓  Why: this domain is India-specific; generic global payments knowledge isn't enough
+   ↓  Prerequisite: Stage 1
+   ↓  Exercise: draw the full participant chain for a UPI payment from memory
+   ↓  Outcome: you can name every rail and explain when each is used
+
+Stage 3: PAPG Architecture (Parts 4, 5, 7, 24)
+   ↓  What: full lifecycle, state machine, product modules, sample architecture
+   ↓  Why: this is "how the system actually works" end to end
+   ↓  Prerequisite: Stage 2
+   ↓  Exercise: draw the full sample architecture (Part 24) from memory, labeling every component's job
+   ↓  Outcome: you can explain what happens, step by step, when a customer clicks "Pay"
+
+Stage 4: APIs (Part 18)
+   ↓  What: request/response design, idempotency, error handling
+   ↓  Why: this is the actual contract developers build against
+   ↓  Prerequisite: Stage 3
+   ↓  Exercise: design the `POST /payments/{id}/refund` endpoint fully yourself, then compare to Part 18's pattern
+   ↓  Outcome: you can write a complete, well-specified API endpoint
+
+Stage 5: Databases (Parts 9.4, 21)
+   ↓  What: ACID, the paise-integer rule, double-entry ledgers
+   ↓  Why: get this wrong and every later phase inherits the bug
+   ↓  Prerequisite: Stage 4
+   ↓  Exercise: design a schema for refunds that makes double-refunding structurally impossible
+   ↓  Outcome: you understand why financial data needs different discipline than typical app data
+
+Stage 6: Backend (Parts 7, 9.2, 9.6)
+   ↓  What: modules, language choices, messaging/event architecture
+   ↓  Why: this is where the actual product gets built
+   ↓  Prerequisite: Stage 5
+   ↓  Exercise: pick a stack for a hypothetical small team and justify each choice
+   ↓  Outcome: you can reason about technology trade-offs, not just name technologies
+
+Stage 7: Frontend (Part 19)
+   ↓  What: dashboard/checkout UX design
+   ↓  Why: the system still needs to be usable by real humans
+   ↓  Prerequisite: Stage 6 (to know what data is actually available to display)
+   ↓  Exercise: wireframe the refund screen described in Part 19.2
+   ↓  Outcome: you can translate backend capability into a usable UI flow
+
+Stage 8: QA (Parts 11, 25)
+   ↓  What: the full testing pyramid, the test case library
+   ↓  Why: financial software bugs are uniquely expensive
+   ↓  Prerequisite: Stage 6 (need to know what's being tested)
+   ↓  Exercise: write five negative test cases for the payment initiation endpoint not already listed in Part 25
+   ↓  Outcome: you think in terms of "what could go wrong" by default
+
+Stage 9: Security (Part 12)
+   ↓  What: OWASP basics, tokenization, PCI DSS awareness
+   ↓  Why: financial systems are high-value attack targets
+   ↓  Prerequisite: Stage 6
+   ↓  Exercise: identify which OWASP Top 10 category each Part 12 concept maps to
+   ↓  Outcome: you build with a security-first mindset, not as an afterthought
+
+Stage 10: Performance (Part 14)
+   ↓  What: load/stress/spike/soak testing, percentile latency
+   ↓  Why: a payment system that's correct but too slow under load is still broken in production
+   ↓  Prerequisite: Stage 6, 8
+   ↓  Exercise: design a load test plan for 200 TPS sustained for 30 minutes
+   ↓  Outcome: you can reason about P99 latency, not just averages
+
+Stage 11: DevOps (Part 10)
+   ↓  What: the full CI/CD pipeline, canary deployment
+   ↓  Why: how code safely reaches real customers
+   ↓  Prerequisite: Stage 6
+   ↓  Exercise: sketch a CI/CD pipeline for a two-service PAPG prototype
+   ↓  Outcome: you understand how a change goes from a developer's laptop to production safely
+
+Stage 12: Production Architecture (Parts 13, 16, 17)
+   ↓  What: HA/DR, RPO/RTO, observability
+   ↓  Why: this is what separates a working demo from a production system
+   ↓  Prerequisite: Stages 1–11
+   ↓  Exercise: define an RPO/RTO for a hypothetical PAPG and justify the numbers
+   ↓  Outcome: you can reason about production readiness like an SRE, not just a developer
+
+Stage 13: Advanced Payment Engineering
+   ↓  What: ISO 20022 depth, multi-rail routing/orchestration, advanced reconciliation edge cases
+   ↓  Why: this is where "I can build a prototype" becomes "I can operate a real platform"
+   ↓  Prerequisite: Stages 1–12
+   ↓  Exercise: design a routing strategy that picks between two UPI bank partners based on real-time success rate
+   ↓  Outcome: you're ready for Part 29's Project-Building Track with real depth behind you
+```
+
+---
+
+# PART 28 — Research Methodology: How to Verify Anything in This Guide (or Learn More)
+
+This guide labels every claim (`[REGULATORY]`, `[INDUSTRY]`, `[TECHNICAL]`, `[ILLUSTRATIVE]`, `[DESIGN CHOICE]`) specifically so you know what still needs independent verification before you rely on it for a real decision — especially anything regulatory, since rules, thresholds, and requirements change over time.
+
+## 28.1 Where to Verify Regulatory and Standards Claims
+
+| Source Type | Use For | Where |
+|---|---|---|
+| **RBI** | Payment Aggregator licensing rules, net-worth requirements, security directions, PPI (wallet) rules | rbi.org.in — official notifications and master directions |
+| **NPCI** | UPI, IMPS, RuPay, BBPS technical/product specifications | npci.org.in |
+| **ISO** | ISO 20022 message standards | iso20022.org |
+| **Bank Documentation** | Specific bank integration requirements | Each bank's own developer/partner documentation |
+| **Payment Network Documentation** | Visa/Mastercard technical specs, card scheme rules | Each network's official developer portal |
+| **Public API Documentation** | Real-world PG/PA API design patterns (for learning shape, not for copying any specific company's implementation) | Official docs of established payment providers |
+| **PCI Security Standards Council** | PCI DSS requirements | pcisecuritystandards.org |
+| **Engineering Literature** | Distributed systems, database, and reliability patterns referenced throughout | Established, peer-reviewed or widely-adopted engineering texts and official technology documentation (e.g., official docs for Kafka, PostgreSQL, Kubernetes) |
+
+## 28.2 How to Tell the Difference Between These Source Types
+
+- **A regulatory fact** answers "is this legally required?" — always trace it to RBI/NPCI/an official government source, not a blog post summarizing one.
+- **A technical standard** answers "how does this protocol/format work?" — trace to the standard body itself (ISO, IETF, etc.) or official technology documentation.
+- **An industry practice** answers "how do most companies in this space typically do this?" — this is softer than regulation; it's common convention, not law, and it can be a legitimate design choice to deviate from it with good reason.
+- **A design recommendation** (marked `[DESIGN CHOICE]` in this guide) is one reasonable option among several — treat these as a starting point for your own judgment, not gospel.
+- **An illustrative example** (marked `[ILLUSTRATIVE]`) is fictional, used purely to make an abstract idea concrete — never treat a specific number, name, or API response shown as `[ILLUSTRATIVE]` in this guide as real.
+
+**Prioritize primary, authoritative sources over blog posts and SEO-optimized articles** — third-party summaries are convenient but are frequently outdated or subtly wrong, especially for anything regulatory, where the actual rule may have been amended since the article was written.
+
+---
+
+# PART 29 — Project-Building Track: From "I Have an Idea" to a Real (or Real-ish) PAPG
+
+## 29.1 The Full Path
+
+```text
+Idea
+  ↓
+Research (this entire guide is exactly that step)
+  ↓
+Regulatory Understanding (Parts 2, 3 — know what license you'd actually need for real money)
+  ↓
+Product Requirements (Part 6)
+  ↓
+Architecture (Parts 7, 24)
+  ↓
+Technology Selection (Part 9)
+  ↓
+Database Design (Part 21)
+  ↓
+API Design (Part 18)
+  ↓
+Development (Part 20's 12 phases)
+  ↓
+Testing (Parts 11, 25)
+  ↓
+Security (Part 12)
+  ↓
+Performance (Part 14)
+  ↓
+Infrastructure (Parts 9.8–9.9, 10)
+  ↓
+Observability (Part 17-equivalent concepts referenced throughout Parts 13, 16)
+  ↓
+Pilot (a small, controlled first real or sandboxed rollout)
+  ↓
+Production Readiness Review
+  ↓
+Operations (ongoing support, Part 22's team roles)
+  ↓
+Scaling (Parts 14, 16, 24 revisited at higher load)
+```
+
+## 29.2 The Single Most Important Distinction in This Entire Guide
+
+> **Educational prototype vs. production financial system — these are not the same thing, and this guide does not imply otherwise.**
+
+Everything in this guide — including `openpapg-platform`, if you build it following this roadmap — is meant to teach the *shape* of a real PAPG: the architecture, the APIs, the failure handling, the testing discipline. Building this as a learning project or portfolio piece is genuinely valuable and demonstrates real, serious engineering understanding.
+
+But actually **holding and moving real customers' real money** is a different threshold entirely — it requires, at minimum: the RBI Payment Aggregator authorization described in Part 3 (a real legal license, with real net-worth and compliance requirements that must be verified against current RBI publications, not assumed from this guide); a real nodal bank account relationship with a scheduled commercial bank; genuine PCI DSS compliance if handling card data; a real compliance/legal function (Part 22); and production-grade security, reliability, and audit practices that go well beyond what any single learning guide can certify as "done."
+
+**A tutorial-quality implementation is not automatically suitable for handling real customer funds, no matter how well it follows this guide.** If the goal ever shifts from "learn how this works" to "actually launch a business that moves real money," the next real step isn't more code — it's talking to a compliance/legal professional about the RBI authorization process specifically, before writing another line of production payment logic.
+
+## 29.3 Where to Start, Practically
+
+If you're building `openpapg-platform` as a hands-on learning project following this guide:
+
+1. Start with **Phase 1–3** from Part 20 (Foundation, Merchant Management, Payment APIs) using sandbox/test credentials from a real payment provider's developer program — never real bank connections — so you get genuine hands-on experience against a real (test-mode) network without any real regulatory exposure.
+2. Build the **ledger (Phase 5)** carefully and early — it's the part every other phase depends on architecturally, and the part most worth getting right the first time rather than retrofitting later.
+3. Write tests **as you build**, using Part 25's test library as a running checklist — not as a separate phase bolted on afterward.
+4. Treat every "what can go wrong" scenario in Part 8 as a requirement, not an afterthought — a prototype that only handles the happy path isn't demonstrating PAPG engineering skill; correctly handling the failure scenarios is the actual skill this domain rewards.
+
+---
+
+## Closing Note
+
+This guide is long on purpose — payments is a domain where the *edge cases* (a timeout, a duplicate webhook, a mid-flight network drop) matter as much as the happy path, often more, because they're exactly where real money gets lost, duplicated, or stuck if the system isn't built to handle them deliberately. If you've read this end to end, you now have the same vocabulary and mental model a working payments engineer uses — the next step is applying it, one phase of Part 20's roadmap at a time.
+
+*This guide lives alongside the code it describes — see the repo root [`README.md`](../README.md) for current build status and how to run what's been built so far against Part 20's roadmap.*

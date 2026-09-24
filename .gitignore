@@ -5,6 +5,15 @@
 .vscode/
 .idea/
 
-# Environment secrets (add framework-specific entries once the stack is chosen)
+# Environment secrets
 .env
 .env.local
+
+# Node
+node_modules/
+dist/
+coverage/
+npm-debug.log*
+
+# Prisma
+prisma/migrations/dev.db*

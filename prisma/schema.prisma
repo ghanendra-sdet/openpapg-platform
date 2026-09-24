@@ -1,0 +1,138 @@
+// OpenPAPG base schema - Phase 1: Foundation
+// Mirrors the generic ledger-first schema described in the companion research guide
+// (papg-master-guide, COMPLETE-STEP-BY-STEP-GUIDE.md, Part 21).
+//
+// Amounts are always integer paise (smallest currency unit), never decimals -
+// see the guide's Part 1.6 / Part 21 for why.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MerchantStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REJECTED
+}
+
+enum PaymentStatus {
+  CREATED
+  INITIATED
+  PROCESSING
+  AUTHORIZED
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  DISPUTED
+}
+
+enum LedgerEntryType {
+  DEBIT
+  CREDIT
+}
+
+model Merchant {
+  id        String         @id @default(cuid())
+  name      String
+  status    MerchantStatus @default(PENDING)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  payments    Payment[]
+  settlements Settlement[]
+
+  @@map("merchants")
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  orderId     String
+  merchantId  String
+  amountPaise BigInt
+  currency    String        @default("INR")
+  method      String
+  status      PaymentStatus @default(CREATED)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  merchant Merchant        @relation(fields: [merchantId], references: [id])
+  events   PaymentEvent[]
+  ledger   LedgerEntry[]
+  refunds  Refund[]
+
+  @@index([merchantId])
+  @@index([status])
+  @@map("payments")
+}
+
+// Append-only audit trail of every state transition a payment goes through -
+// never edited or deleted, per the guide's Part 5 (state machine) and Part 21
+// (immutable records).
+model PaymentEvent {
+  id         String   @id @default(cuid())
+  paymentId  String
+  fromStatus String?
+  toStatus   String
+  source     String
+  occurredAt DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@map("payment_events")
+}
+
+// Append-only double-entry ledger - never UPDATE or DELETE at the application
+// layer. Corrections are made with new, offsetting entries.
+model LedgerEntry {
+  id          String          @id @default(cuid())
+  paymentId   String?
+  account     String
+  entryType   LedgerEntryType
+  amountPaise BigInt
+  createdAt   DateTime        @default(now())
+
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@index([account])
+  @@map("ledger_entries")
+}
+
+model Refund {
+  id          String   @id @default(cuid())
+  paymentId   String
+  amountPaise BigInt
+  status      String   @default("PENDING")
+  createdAt   DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+  @@map("refunds")
+}
+
+model Settlement {
+  id               String   @id @default(cuid())
+  merchantId       String
+  periodStart      DateTime
+  periodEnd        DateTime
+  grossAmountPaise BigInt
+  feeAmountPaise   BigInt
+  netAmountPaise   BigInt
+  status           String   @default("PENDING")
+  createdAt        DateTime @default(now())
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId])
+  @@map("settlements")
+}
