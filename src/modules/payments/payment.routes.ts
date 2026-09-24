@@ -3,12 +3,28 @@ import { requireApiKey } from '../../middleware/apiKeyAuth.js';
 import { validateBody } from '../../middleware/validate.js';
 import { runIdempotent, IdempotencyInProgressError } from '../../lib/idempotency.js';
 import { initiatePaymentSchema } from './payment.schema.js';
+import { initiateRefundSchema } from '../refunds/refund.schema.js';
 import * as paymentService from './payment.service.js';
+import * as refundService from '../refunds/refund.service.js';
 
 export const paymentRouter = Router();
 
 function requiredParam(req: Request, name: string): string {
   return req.params[name]!;
+}
+
+/** Shared by every idempotency-protected mutation below. */
+async function withIdempotency(
+  req: Request,
+  res: Response,
+  run: () => Promise<{ status: number; body: unknown }>,
+): Promise<{ status: number; body: unknown } | undefined> {
+  const idempotencyKey = req.header('idempotency-key');
+  if (!idempotencyKey) {
+    res.status(422).json({ error: { code: 'VALIDATION_ERROR', description: 'Idempotency-Key header is required.' } });
+    return undefined;
+  }
+  return runIdempotent(req.merchantId!, idempotencyKey, run);
 }
 
 // Server-to-server: called from the merchant's own backend using an API
@@ -23,20 +39,11 @@ paymentRouter.post(
   validateBody(initiatePaymentSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const idempotencyKey = req.header('idempotency-key');
-      if (!idempotencyKey) {
-        res.status(422).json({
-          error: { code: 'VALIDATION_ERROR', description: 'Idempotency-Key header is required.' },
-        });
-        return;
-      }
-
-      const { status, body } = await runIdempotent(req.merchantId!, idempotencyKey, async () => {
+      const result = await withIdempotency(req, res, async () => {
         const payment = await paymentService.initiatePayment(req.merchantId!, req.body);
         return { status: 201, body: payment };
       });
-
-      res.status(status).json(body);
+      if (result) res.status(result.status).json(result.body);
     } catch (err) {
       if (err instanceof IdempotencyInProgressError) {
         res.status(409).json({ error: { code: 'IDEMPOTENCY_IN_PROGRESS', description: err.message } });
@@ -68,6 +75,38 @@ paymentRouter.get('/:id/status', requireApiKey, async (req: Request, res: Respon
       return;
     }
     res.status(200).json({ id: payment.id, status: payment.status });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Phase 6: full or partial refund - guide Part 4.3/7.6/18.
+paymentRouter.post(
+  '/:id/refund',
+  requireApiKey,
+  validateBody(initiateRefundSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      const result = await withIdempotency(req, res, async () => {
+        const refund = await refundService.initiateRefund(id, req.merchantId!, req.body);
+        return { status: 201, body: refund };
+      });
+      if (result) res.status(result.status).json(result.body);
+    } catch (err) {
+      if (err instanceof IdempotencyInProgressError) {
+        res.status(409).json({ error: { code: 'IDEMPOTENCY_IN_PROGRESS', description: err.message } });
+        return;
+      }
+      next(err);
+    }
+  },
+);
+
+paymentRouter.get('/:id/refunds', requireApiKey, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const refunds = await refundService.listRefunds(requiredParam(req, 'id'), req.merchantId!);
+    res.status(200).json(refunds);
   } catch (err) {
     next(err);
   }

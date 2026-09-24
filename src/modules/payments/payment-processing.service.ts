@@ -65,7 +65,12 @@ export async function processPayment(paymentId: string) {
   return updated;
 }
 
-async function transitionPayment(
+/**
+ * Exported for reuse by modules/refunds (Phase 6) - refunds need the exact
+ * same "validate the transition, update status, write the audit event"
+ * logic the processor uses, not a parallel reimplementation of it.
+ */
+export async function transitionPayment(
   paymentId: string,
   from: PaymentStatus,
   to: PaymentStatus,

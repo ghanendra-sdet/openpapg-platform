@@ -32,8 +32,8 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 5: Ledger** — every successful payment now writes a balanced pair of double-entry
-ledger records (guide Part 21). No real bank integration exists or is planned — see
+🚧 **Phase 6: Refunds** — full and partial refunds, with the ledger reversal and payment-status
+transitions wired together. No real bank integration exists or is planned — see
 [Scope](#scope-non-negotiable-from-day-one).
 
 | Phase | Status |
@@ -43,7 +43,8 @@ ledger records (guide Part 21). No real bank integration exists or is planned �
 | 3. Payment APIs | ✅ Done |
 | 4. Payment Processing | ✅ Done |
 | 5. Ledger | ✅ Done |
-| 6–12 | 🔲 Not started |
+| 6. Refunds | ✅ Done |
+| 7–12 | 🔲 Not started |
 
 ## Tech Stack
 
@@ -112,6 +113,8 @@ npm run docker:down
 | `POST /payments` | API key (`Authorization: Bearer opapg_live_...`) + `Idempotency-Key` header | Initiate a payment — blocked unless the merchant is `ACTIVE`; resolves synchronously via a simulated bank adapter to `SUCCESS` / `FAILED` / `PENDING` (see magic-VPA table below) |
 | `GET /payments/:id` | API key | Full payment record — 403 if it belongs to a different merchant |
 | `GET /payments/:id/status` | API key | Just `{ id, status }` |
+| `POST /payments/:id/refund` | API key + `Idempotency-Key` header | Full or partial refund (omit `amountPaise` for full) — rejects over-refunding and refunding a non-`SUCCESS`/`PARTIALLY_REFUNDED` payment |
+| `GET /payments/:id/refunds` | API key | List all refunds for a payment |
 | `PUT /merchants/:id/webhook` | Bearer token (JWT) | Set the webhook delivery URL (returns a signing secret) |
 | `GET /merchants/:id/webhook` | Bearer token (JWT) | View current webhook config |
 | `GET /merchants/:id/webhook-deliveries` | Bearer token (JWT) | Delivery history, successful and failed |
