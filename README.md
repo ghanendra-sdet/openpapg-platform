@@ -32,16 +32,17 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 3: Payment APIs** — merchant API keys, `POST /payments` with Redis-backed idempotency
-(guide Part 5.4), and payment lookup are in. The payment stops at `INITIATED` — actually talking
-to a (simulated) bank is Phase 4.
+🚧 **Phase 4: Payment Processing** — a simulated UPI bank adapter (magic-VPA test outcomes),
+synchronous processing through the full state machine, and signed webhook delivery are in. No
+real bank integration exists or is planned — see [Scope](#scope-non-negotiable-from-day-one).
 
 | Phase | Status |
 |---|---|
 | 1. Foundation | ✅ Done |
 | 2. Merchant Management | ✅ Done |
 | 3. Payment APIs | ✅ Done |
-| 4–12 | 🔲 Not started |
+| 4. Payment Processing | ✅ Done |
+| 5–12 | 🔲 Not started |
 
 ## Tech Stack
 
@@ -107,9 +108,26 @@ npm run docker:down
 | `GET /merchants/:id/api-keys` | Bearer token (JWT) | List API keys (prefix only, never the plaintext again) |
 | `DELETE /merchants/:id/api-keys/:keyId` | Bearer token (JWT) | Revoke an API key |
 | `POST /auth/login` | None | Exchange email + password for a JWT |
-| `POST /payments` | API key (`Authorization: Bearer opapg_live_...`) + `Idempotency-Key` header | Initiate a payment — blocked unless the merchant is `ACTIVE`; stops at `INITIATED` (Phase 3 scope) |
+| `POST /payments` | API key (`Authorization: Bearer opapg_live_...`) + `Idempotency-Key` header | Initiate a payment — blocked unless the merchant is `ACTIVE`; resolves synchronously via a simulated bank adapter to `SUCCESS` / `FAILED` / `PENDING` (see magic-VPA table below) |
 | `GET /payments/:id` | API key | Full payment record — 403 if it belongs to a different merchant |
 | `GET /payments/:id/status` | API key | Just `{ id, status }` |
+| `PUT /merchants/:id/webhook` | Bearer token (JWT) | Set the webhook delivery URL (returns a signing secret) |
+| `GET /merchants/:id/webhook` | Bearer token (JWT) | View current webhook config |
+| `GET /merchants/:id/webhook-deliveries` | Bearer token (JWT) | Delivery history, successful and failed |
+| `POST /merchants/:id/webhook-deliveries/:deliveryId/redeliver` | Bearer token (JWT) | Manually retry a failed delivery |
+
+### Simulated UPI bank responses (magic VPAs)
+
+There is no real bank integration — `POST /payments` with `method: "upi"` resolves via the local
+part of the `vpa` (the text before `@`):
+
+| VPA local part contains... | Outcome |
+|---|---|
+| `fail` | `FAILED` |
+| `pending` or `timeout` | `PENDING` |
+| anything else | `SUCCESS` |
+
+e.g. `rahul.fail@oksbi` → `FAILED`, `priya.pending@okhdfc` → `PENDING`, `rahul@oksbi` → `SUCCESS`.
 
 ## Database Schema
 

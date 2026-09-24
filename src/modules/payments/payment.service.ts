@@ -2,14 +2,14 @@ import { prisma } from '../../db.js';
 import { getMerchantById } from '../merchants/merchant.service.js';
 import { canAcceptPayments } from '../merchants/activation-rules.js';
 import { InvalidTransitionError, NotFoundError, ValidationError } from '../../lib/errors.js';
+import { processPayment } from './payment-processing.service.js';
 import type { InitiatePaymentInput } from './payment.schema.js';
 
 /**
- * Phase 3: create a payment record and its first state-transition event.
- * Deliberately stops at INITIATED - actually talking to a (simulated) bank
- * and moving the payment toward a terminal state is Phase 4's job. This
- * split mirrors the guide's own Part 20 roadmap description of Phase 3 as
- * "the API contract layer... before full processing logic exists".
+ * Creates a payment (INITIATED) and, as of Phase 4, immediately drives it
+ * through the simulated bank adapter to its resolved state - see
+ * payment-processing.service.ts for why this is synchronous here even
+ * though a real bank round-trip is asynchronous.
  */
 export async function initiatePayment(merchantId: string, input: InitiatePaymentInput) {
   const merchant = await getMerchantById(merchantId);
@@ -24,31 +24,32 @@ export async function initiatePayment(merchantId: string, input: InitiatePayment
     throw new ValidationError('vpa is required when method is "upi".');
   }
 
-  const payment = await prisma.$transaction(async (tx) => {
-    const created = await tx.payment.create({
+  const created = await prisma.$transaction(async (tx) => {
+    const payment = await tx.payment.create({
       data: {
         orderId: input.orderId,
         merchantId,
         amountPaise: BigInt(input.amountPaise),
         currency: input.currency,
         method: input.method,
+        vpa: input.method === 'upi' ? input.vpa : null,
         status: 'INITIATED',
       },
     });
 
     await tx.paymentEvent.create({
       data: {
-        paymentId: created.id,
+        paymentId: payment.id,
         fromStatus: 'CREATED',
         toStatus: 'INITIATED',
         source: 'api',
       },
     });
 
-    return created;
+    return payment;
   });
 
-  return payment;
+  return processPayment(created.id);
 }
 
 export async function getPaymentById(paymentId: string) {

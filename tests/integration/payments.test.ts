@@ -78,7 +78,7 @@ describe('POST /payments (auth & validation)', () => {
 });
 
 describe('POST /payments (happy path + idempotency)', () => {
-  it('creates a payment in INITIATED status', async () => {
+  it('resolves a default (non-magic) VPA to SUCCESS synchronously, with a bank reference', async () => {
     const { apiKey } = await createActiveMerchantWithApiKey();
     const res = await request(app)
       .post('/payments')
@@ -87,8 +87,46 @@ describe('POST /payments (happy path + idempotency)', () => {
       .send(validUpiPayment);
 
     expect(res.status).toBe(201);
-    expect(res.body.status).toBe('INITIATED');
+    expect(res.body.status).toBe('SUCCESS');
+    expect(res.body.bankReference).toBeTruthy();
     expect(res.body.amountPaise).toBe('250000'); // BigInt serializes as a string - see lib/json-bigint.ts
+  });
+
+  it('resolves a "fail" magic VPA to FAILED, with a reason', async () => {
+    const { apiKey } = await createActiveMerchantWithApiKey();
+    const res = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Idempotency-Key', 'idem-magic-fail')
+      .send({ ...validUpiPayment, vpa: 'rahul.fail@oksbi' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBe('FAILED');
+    expect(res.body.failureReason).toBeTruthy();
+  });
+
+  it('resolves a "pending" magic VPA to PENDING, not a terminal state', async () => {
+    const { apiKey } = await createActiveMerchantWithApiKey();
+    const res = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Idempotency-Key', 'idem-magic-pending')
+      .send({ ...validUpiPayment, vpa: 'rahul.pending@oksbi' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBe('PENDING');
+  });
+
+  it('resolves a non-UPI method (card) to SUCCESS via the generic adapter', async () => {
+    const { apiKey } = await createActiveMerchantWithApiKey();
+    const res = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Idempotency-Key', 'idem-card')
+      .send({ orderId: 'order_card_1', amountPaise: 50000, currency: 'INR', method: 'card' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBe('SUCCESS');
   });
 
   it('never creates two payments for the same idempotency key - the single most important test in this repo', async () => {
@@ -164,6 +202,41 @@ describe('GET /payments/:id', () => {
       .set('Authorization', `Bearer ${apiKey}`);
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ id: created.body.id, status: 'INITIATED' });
+    expect(res.body).toEqual({ id: created.body.id, status: 'SUCCESS' });
+  });
+});
+
+describe('Webhook dispatch on payment resolution', () => {
+  it('records a webhook delivery attempt when a webhook is configured', async () => {
+    const { merchant, apiKey } = await createActiveMerchantWithApiKey();
+    const { token } = await createOpsAdmin();
+    await request(app)
+      .put(`/merchants/${merchant.id}/webhook`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ url: 'https://example.invalid/webhook' }); // .invalid TLD guarantees a network failure - still a real delivery attempt
+
+    await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Idempotency-Key', 'idem-webhook-1')
+      .send(validUpiPayment);
+
+    const { prisma } = await import('../../src/db.js');
+    const deliveries = await prisma.webhookDelivery.findMany({ where: { merchantId: merchant.id } });
+    expect(deliveries.length).toBe(1);
+    expect(deliveries[0]?.event).toBe('payment.success');
+    // example.invalid can never resolve, so this proves failure is recorded, not swallowed
+    expect(deliveries[0]?.status).toBe('FAILED');
+  });
+
+  it('does not fail payment initiation when no webhook is configured', async () => {
+    const { apiKey } = await createActiveMerchantWithApiKey();
+    const res = await request(app)
+      .post('/payments')
+      .set('Authorization', `Bearer ${apiKey}`)
+      .set('Idempotency-Key', 'idem-no-webhook')
+      .send(validUpiPayment);
+
+    expect(res.status).toBe(201);
   });
 });

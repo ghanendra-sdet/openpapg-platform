@@ -68,12 +68,13 @@ model Merchant {
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
-  payments     Payment[]
-  settlements  Settlement[]
-  documents    MerchantDocument[]
-  bankAccounts MerchantBankAccount[]
-  users        User[]
-  apiKeys      MerchantApiKey[]
+  payments      Payment[]
+  settlements   Settlement[]
+  documents     MerchantDocument[]
+  bankAccounts  MerchantBankAccount[]
+  users         User[]
+  apiKeys       MerchantApiKey[]
+  webhookConfig MerchantWebhookConfig?
 
   @@map("merchants")
 }
@@ -169,6 +170,9 @@ model Payment {
   amountPaise BigInt
   currency    String        @default("INR")
   method      String
+  vpa         String? // only present when method = "upi" - see guide Part 18/9.5
+  bankReference String? // the simulated UTR/reference from the (mock) bank adapter, set once processing resolves
+  failureReason String? // set when status resolves to FAILED, for support/debugging (guide Part 4.3)
   status      PaymentStatus @default(CREATED)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -228,6 +232,48 @@ model Refund {
 
   @@index([paymentId])
   @@map("refunds")
+}
+
+// Phase 4: where a merchant's webhook events get delivered - see guide
+// Part 7.7. One config per merchant, kept separate from MerchantApiKey
+// since a merchant can have many API keys but conceptually one webhook
+// destination in this simplified design.
+model MerchantWebhookConfig {
+  id         String   @id @default(cuid())
+  merchantId String   @unique
+  url        String
+  secret     String // used to HMAC-sign every delivery, so the merchant can verify authenticity
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  @@map("merchant_webhook_configs")
+}
+
+enum WebhookDeliveryStatus {
+  DELIVERED
+  FAILED
+}
+
+// A permanent record of every delivery attempt, successful or not - guide
+// Part 7.7's QA scenario ("after retries are exhausted, the event is still
+// queryable via API so nothing is permanently lost") depends on this
+// existing even when delivery ultimately fails.
+model WebhookDelivery {
+  id            String                @id @default(cuid())
+  merchantId    String
+  paymentId     String
+  event         String
+  payload       Json
+  status        WebhookDeliveryStatus
+  httpStatus    Int?
+  attempt       Int                   @default(1)
+  createdAt     DateTime              @default(now())
+
+  @@index([merchantId])
+  @@index([paymentId])
+  @@map("webhook_deliveries")
 }
 
 model Settlement {

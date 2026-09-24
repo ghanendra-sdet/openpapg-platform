@@ -36,3 +36,8 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 });
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const setWebhookSchema = z.object({
+  url: z.string().url(),
+});
+export type SetWebhookInput = z.infer<typeof setWebhookSchema>;

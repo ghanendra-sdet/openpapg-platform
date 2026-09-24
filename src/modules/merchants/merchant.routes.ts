@@ -6,9 +6,12 @@ import {
   changeMerchantStatusSchema,
   onboardMerchantSchema,
   reviewDocumentSchema,
+  setWebhookSchema,
   uploadDocumentSchema,
 } from './merchant.schema.js';
 import * as merchantService from './merchant.service.js';
+import * as webhookService from '../webhooks/webhook.service.js';
+import { prisma } from '../../db.js';
 
 export const merchantRouter = Router();
 
@@ -163,6 +166,83 @@ merchantRouter.delete(
       }
       await merchantService.revokeApiKey(id, requiredParam(req, 'keyId'), req.user!.userId);
       res.status(204).send();
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Phase 4: webhook configuration - see guide Part 7.7.
+merchantRouter.put(
+  '/:id/webhook',
+  requireAuth,
+  validateBody(setWebhookSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot configure webhooks for this merchant.' } });
+        return;
+      }
+      const config = await webhookService.setWebhookConfig(id, req.body.url);
+      res.status(200).json(config);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.get(
+  '/:id/webhook',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot view webhook config for this merchant.' } });
+        return;
+      }
+      const config = await webhookService.getWebhookConfig(id);
+      res.status(200).json(config);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.get(
+  '/:id/webhook-deliveries',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot view webhook deliveries for this merchant.' } });
+        return;
+      }
+      const deliveries = await prisma.webhookDelivery.findMany({
+        where: { merchantId: id },
+        orderBy: { createdAt: 'desc' },
+      });
+      res.status(200).json(deliveries);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.post(
+  '/:id/webhook-deliveries/:deliveryId/redeliver',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot redeliver webhooks for this merchant.' } });
+        return;
+      }
+      const delivery = await webhookService.redeliverWebhook(requiredParam(req, 'deliveryId'));
+      res.status(200).json(delivery);
     } catch (err) {
       next(err);
     }

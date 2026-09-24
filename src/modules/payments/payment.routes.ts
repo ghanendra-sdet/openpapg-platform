@@ -12,7 +12,11 @@ function requiredParam(req: Request, name: string): string {
 }
 
 // Server-to-server: called from the merchant's own backend using an API
-// key (Phase 3), not a logged-in dashboard user - see guide Part 18.
+// key, not a logged-in dashboard user - see guide Part 18. As of Phase 4
+// this resolves synchronously to a terminal/PENDING status within the same
+// response (see payment-processing.service.ts for why) - a real
+// integration should still treat the webhook/status-polling as the source
+// of truth, since a production bank round-trip is asynchronous.
 paymentRouter.post(
   '/',
   requireApiKey,
