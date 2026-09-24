@@ -4,6 +4,7 @@ import { isValidPaymentTransition, type PaymentStatus } from './payment-state.js
 import { simulateUpiAuthorization, type AdapterResult } from './adapters/upi.adapter.js';
 import { simulateGenericAuthorization } from './adapters/generic.adapter.js';
 import { dispatchWebhook } from '../webhooks/webhook.service.js';
+import { recordPaymentSuccess } from '../ledger/ledger.service.js';
 
 /**
  * Drives a payment from INITIATED through PROCESSING to a terminal (or
@@ -37,6 +38,16 @@ export async function processPayment(paymentId: string) {
       : simulateGenericAuthorization(payment.amountPaise);
 
   await transitionPayment(paymentId, 'PROCESSING', result.outcome, 'processor', result);
+
+  // Ledger entries are written exactly once, only on a genuine SUCCESS -
+  // guide Part 21/5: no money moved for FAILED or PENDING, so no ledger
+  // entry should exist for them either. If PENDING later resolves to
+  // SUCCESS (a real bank's delayed confirmation - Part 4.3), that
+  // resolution path is responsible for calling this exactly once too; see
+  // Phase 6+ for where a PENDING payment gets its outcome finalized.
+  if (result.outcome === 'SUCCESS') {
+    await recordPaymentSuccess(paymentId, payment.merchantId, payment.amountPaise);
+  }
 
   const updated = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
 

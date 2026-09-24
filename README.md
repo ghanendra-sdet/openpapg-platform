@@ -32,9 +32,9 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 4: Payment Processing** — a simulated UPI bank adapter (magic-VPA test outcomes),
-synchronous processing through the full state machine, and signed webhook delivery are in. No
-real bank integration exists or is planned — see [Scope](#scope-non-negotiable-from-day-one).
+🚧 **Phase 5: Ledger** — every successful payment now writes a balanced pair of double-entry
+ledger records (guide Part 21). No real bank integration exists or is planned — see
+[Scope](#scope-non-negotiable-from-day-one).
 
 | Phase | Status |
 |---|---|
@@ -42,7 +42,8 @@ real bank integration exists or is planned — see [Scope](#scope-non-negotiable
 | 2. Merchant Management | ✅ Done |
 | 3. Payment APIs | ✅ Done |
 | 4. Payment Processing | ✅ Done |
-| 5–12 | 🔲 Not started |
+| 5. Ledger | ✅ Done |
+| 6–12 | 🔲 Not started |
 
 ## Tech Stack
 
