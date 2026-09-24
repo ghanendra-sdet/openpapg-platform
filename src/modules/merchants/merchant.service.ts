@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../db.js';
 import { hashPassword } from '../../lib/password.js';
+import { generateApiKey } from '../../lib/apikey.js';
 import { recordAuditLog } from '../../lib/audit.js';
 import { ConflictError, InvalidTransitionError, NotFoundError } from '../../lib/errors.js';
 import {
@@ -165,6 +166,60 @@ export async function changeMerchantStatus(
     targetType: 'merchant',
     targetId: merchantId,
     metadata: { from, to, reason: input.reason ?? null },
+  });
+
+  return updated;
+}
+
+/**
+ * Phase 3: server-to-server API key for calling the Payment APIs directly
+ * from the merchant's own backend, distinct from the human dashboard login
+ * (Part 9.3). The plaintext key is returned exactly once, here - it is
+ * never recoverable again after this call, only revocable.
+ */
+export async function createApiKey(merchantId: string, actorUserId: string) {
+  await getMerchantById(merchantId);
+  const { plaintext, prefix, hash } = generateApiKey();
+
+  const record = await prisma.merchantApiKey.create({
+    data: { merchantId, keyPrefix: prefix, keyHash: hash },
+  });
+
+  await recordAuditLog({
+    actorUserId,
+    action: 'merchant_api_key.created',
+    targetType: 'merchant_api_key',
+    targetId: record.id,
+    metadata: { merchantId, keyPrefix: prefix },
+  });
+
+  return { id: record.id, keyPrefix: prefix, plaintext, createdAt: record.createdAt };
+}
+
+export async function listApiKeys(merchantId: string) {
+  return prisma.merchantApiKey.findMany({
+    where: { merchantId },
+    select: { id: true, keyPrefix: true, createdAt: true, revokedAt: true },
+    orderBy: { createdAt: 'desc' },
+  });
+}
+
+export async function revokeApiKey(merchantId: string, keyId: string, actorUserId: string) {
+  const key = await prisma.merchantApiKey.findFirst({ where: { id: keyId, merchantId } });
+  if (!key) {
+    throw new NotFoundError(`API key ${keyId} not found for merchant ${merchantId}.`);
+  }
+  const updated = await prisma.merchantApiKey.update({
+    where: { id: keyId },
+    data: { revokedAt: new Date() },
+  });
+
+  await recordAuditLog({
+    actorUserId,
+    action: 'merchant_api_key.revoked',
+    targetType: 'merchant_api_key',
+    targetId: keyId,
+    metadata: { merchantId },
   });
 
   return updated;

@@ -36,3 +36,9 @@ export class UnauthorizedError extends AppError {
     super(401, 'UNAUTHENTICATED', message);
   }
 }
+
+export class ValidationError extends AppError {
+  constructor(message: string) {
+    super(422, 'VALIDATION_ERROR', message);
+  }
+}

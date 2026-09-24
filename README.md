@@ -32,15 +32,15 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 2: Merchant Management** — self-service onboarding, KYC document upload/review, JWT
-auth, and role-based access control (RBAC) are in. No payment processing logic yet (that's
-Phase 3–4).
+🚧 **Phase 3: Payment APIs** — merchant API keys, `POST /payments` with Redis-backed idempotency
+(guide Part 5.4), and payment lookup are in. The payment stops at `INITIATED` — actually talking
+to a (simulated) bank is Phase 4.
 
 | Phase | Status |
 |---|---|
 | 1. Foundation | ✅ Done |
 | 2. Merchant Management | ✅ Done |
-| 3. Payment APIs | 🔲 Not started |
+| 3. Payment APIs | ✅ Done |
 | 4–12 | 🔲 Not started |
 
 ## Tech Stack
@@ -94,16 +94,22 @@ npm run build
 npm run docker:down
 ```
 
-## API Endpoints (Phase 2)
+## API Endpoints
 
 | Method & Path | Auth | Purpose |
 |---|---|---|
 | `POST /merchants` | None (self-service) | Onboard a new merchant + its first `MERCHANT_ADMIN` user |
-| `GET /merchants/:id` | Bearer token | View a merchant — own merchant only, or any if internal staff |
-| `POST /merchants/:id/documents` | Bearer token | Upload a KYC document reference (`PAN` / `GST` / `BANK_PROOF`) |
+| `GET /merchants/:id` | Bearer token (JWT) | View a merchant — own merchant only, or any if internal staff |
+| `POST /merchants/:id/documents` | Bearer token (JWT) | Upload a KYC document reference (`PAN` / `GST` / `BANK_PROOF`) |
 | `PATCH /merchants/:id/documents/:documentId/status` | `OPS_ADMIN` only | Verify or reject a document |
 | `PATCH /merchants/:id/status` | `OPS_ADMIN` only | Activate / suspend / reject a merchant — blocked until required documents are verified |
+| `POST /merchants/:id/api-keys` | Bearer token (JWT) | Generate a new API key for calling the Payment APIs (plaintext shown once) |
+| `GET /merchants/:id/api-keys` | Bearer token (JWT) | List API keys (prefix only, never the plaintext again) |
+| `DELETE /merchants/:id/api-keys/:keyId` | Bearer token (JWT) | Revoke an API key |
 | `POST /auth/login` | None | Exchange email + password for a JWT |
+| `POST /payments` | API key (`Authorization: Bearer opapg_live_...`) + `Idempotency-Key` header | Initiate a payment — blocked unless the merchant is `ACTIVE`; stops at `INITIATED` (Phase 3 scope) |
+| `GET /payments/:id` | API key | Full payment record — 403 if it belongs to a different merchant |
+| `GET /payments/:id/status` | API key | Just `{ id, status }` |
 
 ## Database Schema
 

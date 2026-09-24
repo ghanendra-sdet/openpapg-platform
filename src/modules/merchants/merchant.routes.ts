@@ -109,3 +109,62 @@ merchantRouter.patch(
     }
   },
 );
+
+// Phase 3: API keys for server-to-server calls to /payments. Only the
+// merchant's own admin (or internal staff) may generate/revoke keys - a
+// key is exactly as powerful as calling the Payment APIs on that
+// merchant's behalf, so it needs the same access check as viewing the
+// merchant itself.
+merchantRouter.post(
+  '/:id/api-keys',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot manage API keys for this merchant.' } });
+        return;
+      }
+      const key = await merchantService.createApiKey(id, req.user!.userId);
+      res.status(201).json(key);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.get(
+  '/:id/api-keys',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot view API keys for this merchant.' } });
+        return;
+      }
+      const keys = await merchantService.listApiKeys(id);
+      res.status(200).json(keys);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.delete(
+  '/:id/api-keys/:keyId',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot revoke API keys for this merchant.' } });
+        return;
+      }
+      await merchantService.revokeApiKey(id, requiredParam(req, 'keyId'), req.user!.userId);
+      res.status(204).send();
+    } catch (err) {
+      next(err);
+    }
+  },
+);

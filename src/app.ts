@@ -1,7 +1,9 @@
+import './lib/json-bigint.js'; // must run before any route serializes BigInt amounts
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import { prisma } from './db.js';
 import { merchantRouter } from './modules/merchants/merchant.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { paymentRouter } from './modules/payments/payment.routes.js';
 import { AppError } from './lib/errors.js';
 
 // Separated from index.ts so tests can import the app without starting a
@@ -21,6 +23,7 @@ export function createApp(): Express {
 
   app.use('/auth', authRouter);
   app.use('/merchants', merchantRouter);
+  app.use('/payments', paymentRouter);
 
   // Central error handler - route handlers throw/next(err), this is the one
   // place response shape is decided, so every endpoint returns errors in

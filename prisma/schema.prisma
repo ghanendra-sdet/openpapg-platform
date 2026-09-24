@@ -73,6 +73,7 @@ model Merchant {
   documents    MerchantDocument[]
   bankAccounts MerchantBankAccount[]
   users        User[]
+  apiKeys      MerchantApiKey[]
 
   @@map("merchants")
 }
@@ -140,6 +141,25 @@ model AuditLog {
 
   @@index([targetType, targetId])
   @@map("audit_logs")
+}
+
+// Phase 3: server-to-server merchant authentication for the Payment APIs -
+// separate from the User/JWT auth in Phase 2, which is for humans logging
+// into a dashboard. See guide Part 9.3: "API keys (simple, common for
+// server-to-server merchant integration)". Only the hash is stored - the
+// plaintext key is shown to the merchant exactly once, at creation time.
+model MerchantApiKey {
+  id         String    @id @default(cuid())
+  merchantId String
+  keyPrefix  String // first 8 chars of the plaintext key, shown for identification in lists
+  keyHash    String
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+
+  merchant Merchant @relation(fields: [merchantId], references: [id])
+
+  @@index([merchantId])
+  @@map("merchant_api_keys")
 }
 
 model Payment {
