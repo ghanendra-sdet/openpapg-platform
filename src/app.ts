@@ -1,5 +1,6 @@
 import './lib/json-bigint.js'; // must run before any route serializes BigInt amounts
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
+import helmet from 'helmet';
 import { prisma } from './db.js';
 import { merchantRouter } from './modules/merchants/merchant.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -10,6 +11,10 @@ import { AppError } from './lib/errors.js';
 // listening server (see tests/health.test.ts).
 export function createApp(): Express {
   const app = express();
+  // Standard OWASP-recommended security headers (guide Part 12) - HSTS,
+  // X-Content-Type-Options, a restrictive default Content-Security-Policy,
+  // etc. Applied globally, before anything else touches the response.
+  app.use(helmet());
   app.use(express.json());
 
   app.get('/health', async (_req: Request, res: Response) => {

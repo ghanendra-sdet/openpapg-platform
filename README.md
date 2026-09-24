@@ -32,8 +32,8 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 9: Reporting** — filtered transaction reports (JSON/CSV) and a summary/success-rate
-report per merchant and period.
+🚧 **Phase 10: Risk & Security** — velocity-based fraud scoring gating every payment before the
+bank adapter is called, Redis-backed rate limiting, and OWASP-baseline security headers.
 
 | Phase | Status |
 |---|---|
@@ -46,7 +46,8 @@ report per merchant and period.
 | 7. Settlement | ✅ Done |
 | 8. Reconciliation | ✅ Done |
 | 9. Reporting | ✅ Done |
-| 10–12 | 🔲 Not started |
+| 10. Risk & Security | ✅ Done |
+| 11–12 | 🔲 Not started |
 
 ## Tech Stack
 
@@ -142,6 +143,26 @@ part of the `vpa` (the text before `@`):
 | anything else | `SUCCESS` |
 
 e.g. `rahul.fail@oksbi` → `FAILED`, `priya.pending@okhdfc` → `PENDING`, `rahul@oksbi` → `SUCCESS`.
+
+### Simulated risk decisions (magic VPAs) — checked before the above
+
+The risk engine (Phase 10) runs *before* the bank adapter — a `BLOCK` never reaches it at all:
+
+| VPA local part contains... | Risk decision | Payment result |
+|---|---|---|
+| `risky` | `BLOCK` | `FAILED`, no bank call, no ledger entry |
+| `challenge` | `CHALLENGE` | Proceeds normally (no step-up-auth UI exists in this simulation) — recorded on the `RiskAssessment` row |
+| anything else | `APPROVE` (unless real velocity/amount rules trigger) | Proceeds to the adapter as normal |
+
+Real (non-magic) scoring: 5+ payment attempts from the same VPA in 10 minutes, or an amount over
+the illustrative ₹1,00,000 threshold, add to a 0–100 score — ≥70 blocks, ≥30 challenges.
+
+### Rate limits
+
+| Endpoint | Limit |
+|---|---|
+| `POST /auth/login` | 10 attempts / 15 minutes, per client IP |
+| `POST /payments` | 100 requests / minute, per merchant |
 
 ## Database Schema
 

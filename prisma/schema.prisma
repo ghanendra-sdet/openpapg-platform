@@ -185,11 +185,12 @@ model Payment {
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  merchant   Merchant        @relation(fields: [merchantId], references: [id])
-  settlement Settlement?     @relation(fields: [settlementId], references: [id])
-  events     PaymentEvent[]
-  ledger     LedgerEntry[]
-  refunds    Refund[]
+  merchant       Merchant        @relation(fields: [merchantId], references: [id])
+  settlement     Settlement?     @relation(fields: [settlementId], references: [id])
+  events         PaymentEvent[]
+  ledger         LedgerEntry[]
+  refunds        Refund[]
+  riskAssessment RiskAssessment?
 
   @@index([merchantId])
   @@index([status])
@@ -353,4 +354,28 @@ model ReconciliationMismatch {
 
   @@index([runId])
   @@map("reconciliation_mismatches")
+}
+
+// Phase 10: Risk & Fraud - see guide Part 7.11. Persisted permanently
+// (not just returned once in a response) so false-positive/false-negative
+// rates can actually be reviewed later - the guide's own QA scenario for
+// this module ("legitimate customers aren't excessively blocked... a
+// real, measurable metric to track") requires the history to exist.
+enum RiskDecision {
+  APPROVE
+  CHALLENGE
+  BLOCK
+}
+
+model RiskAssessment {
+  id        String       @id @default(cuid())
+  paymentId String       @unique
+  score     Int
+  decision  RiskDecision
+  reasons   Json
+  createdAt DateTime     @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@map("risk_assessments")
 }

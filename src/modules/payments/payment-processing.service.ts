@@ -5,10 +5,24 @@ import { simulateUpiAuthorization, type AdapterResult } from './adapters/upi.ada
 import { simulateGenericAuthorization } from './adapters/generic.adapter.js';
 import { dispatchWebhook } from '../webhooks/webhook.service.js';
 import { recordPaymentSuccess } from '../ledger/ledger.service.js';
+import { assessAndRecordRisk } from '../risk/risk.service.js';
+import type { RiskDecision } from '../risk/risk-math.js';
+
+// Magic VPA hook for risk testing, same pattern as the UPI adapter's own
+// magic values - lets integration tests deterministically exercise BLOCK/
+// CHALLENGE without needing to fire real requests past a velocity
+// threshold first.
+function forcedRiskDecisionFor(vpa: string | null): RiskDecision | undefined {
+  const localPart = vpa?.split('@')[0]?.toLowerCase() ?? '';
+  if (localPart.includes('risky')) return 'BLOCK';
+  if (localPart.includes('challenge')) return 'CHALLENGE';
+  return undefined;
+}
 
 /**
- * Drives a payment from INITIATED through PROCESSING to a terminal (or
- * PENDING) state, via a simulated bank adapter - see guide Part 4/5.
+ * Drives a payment from INITIATED through a risk gate and, if approved,
+ * PROCESSING to a terminal (or PENDING) state, via a simulated bank
+ * adapter - see guide Part 4/5/7.11.
  *
  * Scope simplification, stated honestly: in a real system the bank's
  * response arrives asynchronously, sometimes much later, which is exactly
@@ -29,6 +43,34 @@ export async function processPayment(paymentId: string) {
       `Payment ${paymentId} cannot be processed from status ${payment.status} - only INITIATED payments can be processed.`,
     );
   }
+
+  // Risk scoring runs BEFORE the bank is ever called (guide Part 7.11:
+  // "Risk scoring must execute in-line prior to bank routing... to
+  // intercept... before incurring bank gateway processing fees"). A BLOCK
+  // decision ends the flow right here as a FAILED payment - the adapter
+  // is never invoked, and no money-moving ledger entry is ever possible
+  // for a blocked attempt.
+  const risk = await assessAndRecordRisk(paymentId, payment.vpa, payment.amountPaise, forcedRiskDecisionFor(payment.vpa));
+  if (risk.decision === 'BLOCK') {
+    await transitionPayment(paymentId, 'INITIATED', 'FAILED', 'risk', {
+      outcome: 'FAILED',
+      reason: `Blocked by risk engine (score ${risk.score}): ${risk.reasons.join(' ')}`,
+    });
+    const blocked = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    await dispatchWebhook(payment.merchantId, paymentId, 'payment.failed', {
+      id: blocked.id,
+      orderId: blocked.orderId,
+      status: blocked.status,
+      amountPaise: blocked.amountPaise.toString(),
+      reason: blocked.failureReason,
+    });
+    return blocked;
+  }
+  // CHALLENGE (guide Part 7.11: "extra verification") is recorded on the
+  // RiskAssessment for later review, but this simulation has no real
+  // step-up-auth UI to actually challenge the customer through, so
+  // processing continues as normal - stated honestly as a scope boundary,
+  // not silently treated the same as APPROVE without a trace.
 
   await transitionPayment(paymentId, 'INITIATED', 'PROCESSING', 'processor');
 

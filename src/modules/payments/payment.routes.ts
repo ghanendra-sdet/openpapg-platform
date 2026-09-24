@@ -1,6 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { requireApiKey } from '../../middleware/apiKeyAuth.js';
 import { validateBody } from '../../middleware/validate.js';
+import { rateLimit } from '../../middleware/rateLimit.js';
 import { runIdempotent, IdempotencyInProgressError } from '../../lib/idempotency.js';
 import { initiatePaymentSchema } from './payment.schema.js';
 import { initiateRefundSchema } from '../refunds/refund.schema.js';
@@ -12,6 +13,18 @@ export const paymentRouter = Router();
 function requiredParam(req: Request, name: string): string {
   return req.params[name]!;
 }
+
+// Keyed by merchantId (available only after requireApiKey has run), not
+// by IP - a merchant's own backend may sit behind a shared NAT/proxy IP
+// with other merchants' traffic, so IP-keying would either under- or
+// over-limit unrelated accounts. 100 payment initiations/minute is a
+// generous illustrative ceiling, not a real capacity number.
+const paymentInitiationRateLimit = rateLimit({
+  keyPrefix: 'payments',
+  max: 100,
+  windowSeconds: 60,
+  keyFn: (req) => req.merchantId ?? 'unknown',
+});
 
 /** Shared by every idempotency-protected mutation below. */
 async function withIdempotency(
@@ -36,6 +49,7 @@ async function withIdempotency(
 paymentRouter.post(
   '/',
   requireApiKey,
+  paymentInitiationRateLimit,
   validateBody(initiatePaymentSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
