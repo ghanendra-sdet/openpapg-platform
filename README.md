@@ -32,8 +32,10 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 11: Performance** — k6 load/stress/spike/soak test scripts against the real API, each
-self-contained (onboards and activates its own test merchant via `setup()`).
+✅ **All 12 roadmap phases complete.** Structured logging with correlation IDs, liveness/readiness
+split, graceful shutdown, and a production Dockerfile close out Phase 12. See
+[Production Readiness](#production-readiness--what-this-actually-is) for an honest summary of
+what that does and doesn't mean.
 
 | Phase | Status |
 |---|---|
@@ -48,7 +50,7 @@ self-contained (onboards and activates its own test merchant via `setup()`).
 | 9. Reporting | ✅ Done |
 | 10. Risk & Security | ✅ Done |
 | 11. Performance | ✅ Done |
-| 12. Production Infrastructure | 🔲 Not started |
+| 12. Production Infrastructure | ✅ Done |
 
 ## Tech Stack
 
@@ -67,9 +69,8 @@ repos, per the research guide's Part 9 technology blueprint:
 | Testing | Vitest + Supertest | Fast, TS-native, simple API testing |
 | CI | GitHub Actions | Lint → typecheck → migrate → test → build, on every push/PR |
 
-Redis is provisioned in `docker-compose.yml` but not yet wired into the app — it's needed for
-idempotency keys and distributed locks (guide Part 5.4), which come with Phase 3/4 (Payment
-APIs/Processing), not Phase 1.
+Redis is used for idempotency keys (Phase 3), risk-engine velocity counters (Phase 10), and rate
+limiting (Phase 10) — see guide Part 5.4/9.5.
 
 ## Running Locally
 
@@ -82,11 +83,15 @@ npm run prisma:seed        # creates one OPS_ADMIN login for local testing
 npm run dev                # starts the API on http://localhost:3000
 ```
 
-Verify it's alive:
+Verify it's alive and ready:
 
 ```bash
 curl http://localhost:3000/health
-# {"status":"ok","database":"connected"}
+# {"status":"ok"}                                          - liveness: is the process up at all?
+
+curl http://localhost:3000/ready
+# {"status":"ready","dependencies":{"database":"connected","redis":"connected"}}
+#                                                            - readiness: can it actually serve traffic?
 ```
 
 Other useful commands:
@@ -105,6 +110,8 @@ npm run docker:down
 
 | Method & Path | Auth | Purpose |
 |---|---|---|
+| `GET /health` | None | Liveness only — no dependency checks (Phase 12) |
+| `GET /ready` | None | Readiness — checks Postgres and Redis (Phase 12) |
 | `POST /merchants` | None (self-service) | Onboard a new merchant + its first `MERCHANT_ADMIN` user |
 | `GET /merchants/:id` | Bearer token (JWT) | View a merchant — own merchant only, or any if internal staff |
 | `POST /merchants/:id/documents` | Bearer token (JWT) | Upload a KYC document reference (`PAN` / `GST` / `BANK_PROOF`) |
@@ -203,11 +210,58 @@ numbers they'd report.
 `ledger_entries`, `refunds`, `settlements`). Amounts are stored as `BigInt` paise everywhere —
 never a float or decimal type — per the guide's Part 1.6 rule.
 
+## Observability & Operations (Phase 12)
+
+- **Structured logging** (`src/lib/logger.ts`): one JSON object per line to stdout — the shape a
+  real log aggregator (ELK/OpenSearch, or a cloud-native equivalent — guide Part 13.2) expects,
+  not free text.
+- **Correlation IDs** (`src/middleware/correlationId.ts`): every request gets an `X-Correlation-Id`
+  (honors one supplied by an upstream caller, otherwise generates one), echoed back on the
+  response and attached to every log line for that request — guide Part 13.2: "pull every log
+  line related to one specific customer request across the entire system, instantly."
+- **Liveness vs. readiness** (`/health` vs `/ready`): `/health` never checks dependencies — a
+  liveness probe failing because Postgres hiccuped would restart a perfectly healthy process for
+  no benefit. `/ready` checks Postgres *and* Redis and is what an orchestrator should gate traffic
+  routing on.
+- **Graceful shutdown** (`src/index.ts`): on `SIGTERM`/`SIGINT`, stops accepting new connections,
+  lets in-flight requests finish, *then* closes the DB/Redis connections, with a 10s hard timeout
+  so a stuck connection can't block shutdown forever.
+- **Production Dockerfile**: multi-stage (build → slim runtime), non-root user, a `HEALTHCHECK`
+  wired to `/health`. `docker-compose.yml` is for *local dev dependencies* (Postgres/Redis) only —
+  this `Dockerfile` is what Part 10's DevOps pipeline (build → registry → deploy) would actually
+  ship.
+
 ## Development Roadmap
 
 Following the research guide's Part 20 (12 phases): Foundation → Merchant Management → Payment
 APIs → Payment Processing → Ledger → Refunds → Settlement → Reconciliation → Reporting →
-Risk/Security → Performance → Production Infrastructure. Currently at **Phase 2**.
+Risk/Security → Performance → Production Infrastructure. **All 12 phases complete.**
+
+## Production Readiness — what this actually is
+
+Every phase in this repo was built and, wherever a live Postgres/Redis/Docker was actually
+available, verified — but **"12/12 roadmap phases done" is not the same claim as "production
+ready,"** and this project deliberately does not blur that line. Concretely, still missing before
+this could touch real money (see the guide's own Part 29 for the fuller version of this argument):
+
+- **No real bank/network integration, anywhere.** Every "bank response" in this codebase is a
+  deterministic simulation (`adapters/upi.adapter.ts`, magic VPAs) - there is no NPCI, card
+  network, or actual settlement-file exchange with any real institution.
+- **No RBI Payment Aggregator authorization**, no real nodal bank account, no real KYC/AML
+  verification pipeline (documents are metadata references, never actually inspected).
+- **No multi-region/multi-AZ deployment, no real DR drill, no defined RPO/RTO** (guide Part 13.1) -
+  this runs as a single instance against a single Postgres/Redis.
+- **No real webhook retry queue** - Phase 4 explicitly scoped this to one delivery attempt plus a
+  manual redelivery endpoint, not an automated backoff queue.
+- **No PCI DSS scope reduction work, no real tokenization vault** - card details are never
+  actually collected in this simulation, so this is untested, not proven safe.
+- **Performance numbers are unverified** - the k6 scripts (Phase 11) are written but not run
+  against a real deployment; there is no evidence yet for any specific TPS this can sustain.
+
+What Phase 12 *did* add is the operational scaffolding real production readiness would be built
+on top of — structured logs, correlation IDs, correct liveness/readiness semantics, graceful
+shutdown, a real deployable image. That's a meaningfully different (and smaller) claim than "this
+is production ready," and this repo makes the smaller claim on purpose.
 
 ## Scope (non-negotiable from day one)
 
