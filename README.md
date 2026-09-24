@@ -32,8 +32,8 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 6: Refunds** — full and partial refunds, with the ledger reversal and payment-status
-transitions wired together. No real bank integration exists or is planned — see
+🚧 **Phase 7: Settlement** — batch payout runs per merchant, MDR fee calculation, and the
+merchant payable clearing out to zero. No real bank integration exists or is planned — see
 [Scope](#scope-non-negotiable-from-day-one).
 
 | Phase | Status |
@@ -44,7 +44,8 @@ transitions wired together. No real bank integration exists or is planned — se
 | 4. Payment Processing | ✅ Done |
 | 5. Ledger | ✅ Done |
 | 6. Refunds | ✅ Done |
-| 7–12 | 🔲 Not started |
+| 7. Settlement | ✅ Done |
+| 8–12 | 🔲 Not started |
 
 ## Tech Stack
 
@@ -115,6 +116,8 @@ npm run docker:down
 | `GET /payments/:id/status` | API key | Just `{ id, status }` |
 | `POST /payments/:id/refund` | API key + `Idempotency-Key` header | Full or partial refund (omit `amountPaise` for full) — rejects over-refunding and refunding a non-`SUCCESS`/`PARTIALLY_REFUNDED` payment |
 | `GET /payments/:id/refunds` | API key | List all refunds for a payment |
+| `POST /merchants/:id/settlements` | `OPS_ADMIN` only | Run a settlement batch for `[periodStart, periodEnd)` — clears eligible payments, calculates the MDR fee, writes the payout ledger entries |
+| `GET /merchants/:id/settlements` | Bearer token (JWT) | List settlement batches |
 | `PUT /merchants/:id/webhook` | Bearer token (JWT) | Set the webhook delivery URL (returns a signing secret) |
 | `GET /merchants/:id/webhook` | Bearer token (JWT) | View current webhook config |
 | `GET /merchants/:id/webhook-deliveries` | Bearer token (JWT) | Delivery history, successful and failed |

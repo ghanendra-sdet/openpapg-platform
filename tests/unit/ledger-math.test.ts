@@ -2,10 +2,13 @@ import { describe, it, expect } from 'vitest';
 import {
   entriesForPaymentSuccess,
   entriesForRefund,
+  entriesForSettlement,
   isBalanced,
   computeBalance,
   merchantPayableAccount,
   NODAL_ACCOUNT,
+  PA_OPERATIONAL_ACCOUNT,
+  PA_REVENUE_ACCOUNT,
 } from '../../src/modules/ledger/ledger-math.js';
 
 describe('entriesForPaymentSuccess', () => {
@@ -38,6 +41,35 @@ describe('entriesForRefund', () => {
 
   it('is always balanced', () => {
     expect(isBalanced(entriesForRefund('merchant_1', 12345n))).toBe(true);
+  });
+});
+
+describe('entriesForSettlement', () => {
+  it('clears the merchant payable, drains the FULL amount from nodal, and books the fee into a separate PA operational account', () => {
+    const entries = entriesForSettlement('merchant_1', 100000n, 2000n);
+    expect(entries).toEqual([
+      { account: merchantPayableAccount('merchant_1'), entryType: 'DEBIT', amountPaise: 100000n },
+      { account: NODAL_ACCOUNT, entryType: 'CREDIT', amountPaise: 100000n },
+      { account: PA_OPERATIONAL_ACCOUNT, entryType: 'DEBIT', amountPaise: 2000n },
+      { account: PA_REVENUE_ACCOUNT, entryType: 'CREDIT', amountPaise: 2000n },
+    ]);
+  });
+
+  it('is always balanced, regardless of the fee amount - each movement balances independently', () => {
+    expect(isBalanced(entriesForSettlement('merchant_1', 100000n, 2000n))).toBe(true);
+    expect(isBalanced(entriesForSettlement('merchant_1', 50000n, 0n))).toBe(true);
+  });
+
+  it('a full payment lifecycle (success -> settlement) drains nodal to zero and moves the fee into the PA operational account - not stuck inside nodal', () => {
+    const success = entriesForPaymentSuccess('merchant_1', 100000n);
+    const settlement = entriesForSettlement('merchant_1', 100000n, 2000n);
+    const combined = [...success, ...settlement];
+
+    expect(computeBalance(combined.filter((e) => e.account === merchantPayableAccount('merchant_1')))).toBe(0n);
+    expect(computeBalance(combined.filter((e) => e.account === NODAL_ACCOUNT))).toBe(0n); // fully drained, including the fee
+    expect(computeBalance(combined.filter((e) => e.account === PA_OPERATIONAL_ACCOUNT))).toBe(2000n); // fee physically landed here
+    expect(computeBalance(combined.filter((e) => e.account === PA_REVENUE_ACCOUNT))).toBe(-2000n); // CREDIT-only account - see ledger-math.ts's sign convention note
+    expect(isBalanced(combined)).toBe(true);
   });
 });
 

@@ -11,6 +11,8 @@ import {
 } from './merchant.schema.js';
 import * as merchantService from './merchant.service.js';
 import * as webhookService from '../webhooks/webhook.service.js';
+import * as settlementService from '../settlement/settlement.service.js';
+import { runSettlementSchema } from '../settlement/settlement.schema.js';
 import { prisma } from '../../db.js';
 
 export const merchantRouter = Router();
@@ -243,6 +245,47 @@ merchantRouter.post(
       }
       const delivery = await webhookService.redeliverWebhook(requiredParam(req, 'deliveryId'));
       res.status(200).json(delivery);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Phase 7: Settlement - internal-only (OPS_ADMIN), same rationale as
+// changeMerchantStatus: paying a merchant out is a financial operations
+// action, not something a merchant or a read-only support agent triggers.
+merchantRouter.post(
+  '/:id/settlements',
+  requireAuth,
+  requireRole('OPS_ADMIN'),
+  validateBody(runSettlementSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      const settlement = await settlementService.runSettlement(
+        id,
+        new Date(req.body.periodStart),
+        new Date(req.body.periodEnd),
+      );
+      res.status(201).json(settlement);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.get(
+  '/:id/settlements',
+  requireAuth,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = requiredParam(req, 'id');
+      if (!canAccessMerchant(req.user!, id)) {
+        res.status(403).json({ error: { code: 'FORBIDDEN', description: 'You cannot view settlements for this merchant.' } });
+        return;
+      }
+      const settlements = await settlementService.listSettlements(id);
+      res.status(200).json(settlements);
     } catch (err) {
       next(err);
     }

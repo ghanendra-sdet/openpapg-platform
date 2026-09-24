@@ -60,13 +60,18 @@ enum DocumentStatus {
 }
 
 model Merchant {
-  id        String         @id @default(cuid())
-  name      String
-  panNumber String         @unique
-  gstNumber String?        @unique
-  status    MerchantStatus @default(PENDING)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  id               String         @id @default(cuid())
+  name             String
+  panNumber        String         @unique
+  gstNumber        String?        @unique
+  status           MerchantStatus @default(PENDING)
+  // Merchant Discount Rate, in basis points (200 = 2.00%) - integer, same
+  // "never a float for money-adjacent math" rule as amountPaise. Applied
+  // at settlement time (Phase 7), not at payment time (Phase 5) - see
+  // Phase 5's commit message for why that split is deliberate.
+  feeBasisPoints   Int            @default(200)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   payments      Payment[]
   settlements   Settlement[]
@@ -174,16 +179,21 @@ model Payment {
   bankReference String? // the simulated UTR/reference from the (mock) bank adapter, set once processing resolves
   failureReason String? // set when status resolves to FAILED, for support/debugging (guide Part 4.3)
   status      PaymentStatus @default(CREATED)
+  // Set once this payment is included in a settlement batch (Phase 7) -
+  // NULL means "not yet settled, still eligible for a future batch".
+  settlementId String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  merchant Merchant        @relation(fields: [merchantId], references: [id])
-  events   PaymentEvent[]
-  ledger   LedgerEntry[]
-  refunds  Refund[]
+  merchant   Merchant        @relation(fields: [merchantId], references: [id])
+  settlement Settlement?     @relation(fields: [settlementId], references: [id])
+  events     PaymentEvent[]
+  ledger     LedgerEntry[]
+  refunds    Refund[]
 
   @@index([merchantId])
   @@index([status])
+  @@index([settlementId])
   @@map("payments")
 }
 
@@ -277,17 +287,19 @@ model WebhookDelivery {
 }
 
 model Settlement {
-  id               String   @id @default(cuid())
-  merchantId       String
-  periodStart      DateTime
-  periodEnd        DateTime
-  grossAmountPaise BigInt
-  feeAmountPaise   BigInt
-  netAmountPaise   BigInt
-  status           String   @default("PENDING")
-  createdAt        DateTime @default(now())
+  id                  String   @id @default(cuid())
+  merchantId          String
+  periodStart         DateTime
+  periodEnd           DateTime
+  grossAmountPaise    BigInt // sum of settled payments' original amounts
+  refundedAmountPaise BigInt   @default(0) // sum of refunds already netted out
+  feeAmountPaise      BigInt // MDR, calculated on gross - see modules/settlement
+  netAmountPaise      BigInt // what actually pays out to the merchant's bank account
+  status              String   @default("COMPLETED")
+  createdAt           DateTime @default(now())
 
-  merchant Merchant @relation(fields: [merchantId], references: [id])
+  merchant Merchant  @relation(fields: [merchantId], references: [id])
+  payments Payment[]
 
   @@index([merchantId])
   @@map("settlements")

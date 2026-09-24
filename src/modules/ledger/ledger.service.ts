@@ -3,10 +3,18 @@ import {
   entriesForPaymentSuccess,
   entriesForRefund,
   merchantPayableAccount,
+  PA_OPERATIONAL_ACCOUNT,
+  PA_REVENUE_ACCOUNT,
   type LedgerEntryInput,
 } from './ledger-math.js';
 
-async function writeEntries(paymentId: string, entries: LedgerEntryInput[]) {
+/**
+ * paymentId is nullable because settlement entries (Phase 7) clear a
+ * merchant's liability in aggregate across many payments at once, not on
+ * behalf of one specific payment - the schema's LedgerEntry.paymentId
+ * column is nullable for exactly this case.
+ */
+export async function recordEntries(paymentId: string | null, entries: LedgerEntryInput[]) {
   await prisma.ledgerEntry.createMany({
     data: entries.map((e) => ({
       paymentId,
@@ -19,12 +27,12 @@ async function writeEntries(paymentId: string, entries: LedgerEntryInput[]) {
 
 /** Called exactly once, when a payment first resolves to SUCCESS. */
 export async function recordPaymentSuccess(paymentId: string, merchantId: string, amountPaise: bigint) {
-  await writeEntries(paymentId, entriesForPaymentSuccess(merchantId, amountPaise));
+  await recordEntries(paymentId, entriesForPaymentSuccess(merchantId, amountPaise));
 }
 
 /** Called for every refund, full or partial - see modules/refunds (Phase 6). */
 export async function recordRefund(paymentId: string, merchantId: string, refundAmountPaise: bigint) {
-  await writeEntries(paymentId, entriesForRefund(merchantId, refundAmountPaise));
+  await recordEntries(paymentId, entriesForRefund(merchantId, refundAmountPaise));
 }
 
 /**
@@ -42,6 +50,14 @@ export async function getAccountBalance(account: string): Promise<bigint> {
 
 export function getMerchantPayableBalance(merchantId: string): Promise<bigint> {
   return getAccountBalance(merchantPayableAccount(merchantId));
+}
+
+export function getPaRevenueBalance(): Promise<bigint> {
+  return getAccountBalance(PA_REVENUE_ACCOUNT);
+}
+
+export function getPaOperationalBalance(): Promise<bigint> {
+  return getAccountBalance(PA_OPERATIONAL_ACCOUNT);
 }
 
 /**
