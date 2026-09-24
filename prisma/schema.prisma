@@ -304,3 +304,53 @@ model Settlement {
   @@index([merchantId])
   @@map("settlements")
 }
+
+// Phase 8: Reconciliation - see guide Part 15. A run compares internal
+// records against a supplied (simulated) bank statement for one merchant
+// and period; every mismatch found is persisted permanently so it can be
+// investigated later, not just returned once in an API response and lost.
+model ReconciliationRun {
+  id            String   @id @default(cuid())
+  merchantId    String
+  periodStart   DateTime
+  periodEnd     DateTime
+  totalInternal Int
+  totalBank     Int
+  matchedCount  Int
+  mismatchCount Int
+  createdAt     DateTime @default(now())
+
+  mismatches ReconciliationMismatch[]
+
+  @@index([merchantId])
+  @@map("reconciliation_runs")
+}
+
+enum ReconciliationMismatchType {
+  AMOUNT_MISMATCH
+  BANK_ONLY // guide Part 15.3's "Missing Transaction" - bank has it, we don't. The dangerous one (Part 8 scenario 7).
+  INTERNAL_ONLY
+  DUPLICATE_IN_BANK_FILE
+}
+
+enum ReconciliationMismatchStatus {
+  OPEN
+  RESOLVED
+}
+
+model ReconciliationMismatch {
+  id                  String                        @id @default(cuid())
+  runId               String
+  type                ReconciliationMismatchType
+  paymentId           String?
+  bankReference        String?
+  internalAmountPaise BigInt?
+  bankAmountPaise      BigInt?
+  status              ReconciliationMismatchStatus @default(OPEN)
+  createdAt           DateTime                      @default(now())
+
+  run ReconciliationRun @relation(fields: [runId], references: [id])
+
+  @@index([runId])
+  @@map("reconciliation_mismatches")
+}

@@ -13,6 +13,8 @@ import * as merchantService from './merchant.service.js';
 import * as webhookService from '../webhooks/webhook.service.js';
 import * as settlementService from '../settlement/settlement.service.js';
 import { runSettlementSchema } from '../settlement/settlement.schema.js';
+import * as reconciliationService from '../reconciliation/reconciliation.service.js';
+import { runReconciliationSchema } from '../reconciliation/reconciliation.schema.js';
 import { prisma } from '../../db.js';
 
 export const merchantRouter = Router();
@@ -286,6 +288,69 @@ merchantRouter.get(
       }
       const settlements = await settlementService.listSettlements(id);
       res.status(200).json(settlements);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Phase 8: Reconciliation - internal-only (OPS_ADMIN/SUPPORT_AGENT can
+// both run and view this; it's investigative, not money-moving, so it
+// doesn't need the stricter OPS_ADMIN-only gate settlement does).
+merchantRouter.post(
+  '/:id/reconciliation',
+  requireAuth,
+  requireRole('OPS_ADMIN', 'SUPPORT_AGENT'),
+  validateBody(runReconciliationSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const run = await reconciliationService.runReconciliation(requiredParam(req, 'id'), req.body);
+      res.status(201).json(run);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.get(
+  '/:id/reconciliation',
+  requireAuth,
+  requireRole('OPS_ADMIN', 'SUPPORT_AGENT'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const runs = await reconciliationService.listReconciliationRuns(requiredParam(req, 'id'));
+      res.status(200).json(runs);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.get(
+  '/:id/reconciliation/:runId/mismatches',
+  requireAuth,
+  requireRole('OPS_ADMIN', 'SUPPORT_AGENT'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const mismatches = await reconciliationService.listMismatches(
+        requiredParam(req, 'runId'),
+        requiredParam(req, 'id'),
+      );
+      res.status(200).json(mismatches);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+merchantRouter.post(
+  '/:id/reconciliation/mismatches/:mismatchId/resolve',
+  requireAuth,
+  requireRole('OPS_ADMIN'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const resolved = await reconciliationService.resolveMismatch(requiredParam(req, 'mismatchId'));
+      res.status(200).json(resolved);
     } catch (err) {
       next(err);
     }

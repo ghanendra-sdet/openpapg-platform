@@ -32,9 +32,9 @@ first if you want the shortest path to understanding what's being built and why.
 
 ## Status
 
-🚧 **Phase 7: Settlement** — batch payout runs per merchant, MDR fee calculation, and the
-merchant payable clearing out to zero. No real bank integration exists or is planned — see
-[Scope](#scope-non-negotiable-from-day-one).
+🚧 **Phase 8: Reconciliation** — a matching engine comparing internal records against a supplied
+(simulated) bank statement, with 4 mismatch categories persisted for investigation. No real bank
+integration exists or is planned — see [Scope](#scope-non-negotiable-from-day-one).
 
 | Phase | Status |
 |---|---|
@@ -45,7 +45,8 @@ merchant payable clearing out to zero. No real bank integration exists or is pla
 | 5. Ledger | ✅ Done |
 | 6. Refunds | ✅ Done |
 | 7. Settlement | ✅ Done |
-| 8–12 | 🔲 Not started |
+| 8. Reconciliation | ✅ Done |
+| 9–12 | 🔲 Not started |
 
 ## Tech Stack
 
@@ -118,6 +119,10 @@ npm run docker:down
 | `GET /payments/:id/refunds` | API key | List all refunds for a payment |
 | `POST /merchants/:id/settlements` | `OPS_ADMIN` only | Run a settlement batch for `[periodStart, periodEnd)` — clears eligible payments, calculates the MDR fee, writes the payout ledger entries |
 | `GET /merchants/:id/settlements` | Bearer token (JWT) | List settlement batches |
+| `POST /merchants/:id/reconciliation` | `OPS_ADMIN` / `SUPPORT_AGENT` | Run reconciliation for a period against a supplied (simulated) bank statement |
+| `GET /merchants/:id/reconciliation` | `OPS_ADMIN` / `SUPPORT_AGENT` | List reconciliation runs |
+| `GET /merchants/:id/reconciliation/:runId/mismatches` | `OPS_ADMIN` / `SUPPORT_AGENT` | List mismatches found in a run |
+| `POST /merchants/:id/reconciliation/mismatches/:mismatchId/resolve` | `OPS_ADMIN` only | Mark a mismatch resolved |
 | `PUT /merchants/:id/webhook` | Bearer token (JWT) | Set the webhook delivery URL (returns a signing secret) |
 | `GET /merchants/:id/webhook` | Bearer token (JWT) | View current webhook config |
 | `GET /merchants/:id/webhook-deliveries` | Bearer token (JWT) | Delivery history, successful and failed |
