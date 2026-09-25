@@ -147,6 +147,17 @@
       border-color: var(--border);
     }
 
+    /* docsify wraps every heading's actual visible text one level deeper,
+       in <a class="anchor"><span>...</span></a> (for its auto-generated
+       deep-link), and its default theme hardcodes that inner span to a
+       fixed dark slate color - completely separate from, and not
+       inherited from, the <h1>-<h6> color set above. That's the actual
+       text node painted on screen, so the heading rule above alone was
+       never enough to make headings white in dark mode. */
+    .markdown-section .anchor span {
+      color: inherit;
+    }
+
     .markdown-section code {
       background: var(--code-bg);
       color: var(--text);
