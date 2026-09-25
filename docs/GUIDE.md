@@ -260,7 +260,7 @@ Notice this is the same event Part 1.2's tea-stall QR example and Part 4's full 
 | **What it is** | Pure technology / software layer | Licensed financial intermediary |
 | **Does it touch money?** | No — it only routes encrypted data | Yes — it collects and holds customer funds |
 | **Regulatory license?** | Historically no dedicated "PG license" in India, but still subject to RBI security directions | Yes — mandatory RBI authorization under the Payment and Settlement Systems Act, 2007 **[REGULATORY]** |
-| **Net worth requirement** | Not applicable | Yes — a minimum net-worth threshold set by RBI (verify the current figure directly on rbi.org.in before quoting it, as thresholds and phase-in dates have changed over time) **[REGULATORY]** |
+| **Net worth requirement** | Not applicable | Yes — ₹15 crore net-owned-funds at the time of applying for authorization, rising to ₹25 crore within two years of authorization, under the RBI (Regulation of Payment Aggregators) Directions, 2025 (effective 15 September 2025) **[REGULATORY — verify the current figure directly on rbi.org.in before quoting it in any real document, as thresholds and phase-in dates have changed over time]** |
 | **What it actually does** | Presents the checkout, encrypts card/UPI details, routes the request to the right bank/network, returns success/failure | Onboards merchants (including KYC/KYB checks), holds funds in a nodal/escrow account, settles net amounts to merchants |
 | **Real-world example shape** | An SDK/API/checkout page your app calls | The company operating the nodal bank account your money briefly sits in |
 
@@ -286,8 +286,18 @@ flowchart TD
 
 **The three legal invariants of a nodal account [REGULATORY — general principle; verify exact current RBI wording before citing as law in any real document]:**
 1. **Bankruptcy ring-fencing** — if the PA company goes bankrupt, creditors cannot seize money sitting in the nodal account. It isn't the PA's money.
-2. **No interest for the PA** — the PA generally cannot earn interest on customer funds sitting in the nodal account for its own benefit.
+2. **Interest is restricted, not simply banned** — a PA cannot freely earn interest on the whole balance for its own benefit. The current rule only allows interest on the *core portion* of the escrow balance, defined as the average of the lowest daily balances in each of the preceding 26 fortnights — a formula specifically designed to recognize a genuinely stable minimum balance without letting a PA earn extra return by holding settlement float longer than necessary.
 3. **No operational spending** — the PA cannot pay its own salaries, rent, or cloud bills directly out of the nodal account. It is a pass-through trust account, not a business bank account.
+
+**Current governing framework, concretely [REGULATORY — verify current text directly at rbi.org.in before citing]:** the RBI (Regulation of Payment Aggregators) Directions, 2025 (effective 15 September 2025) is the single, consolidated rulebook now in force — it replaced the earlier 2020–21 PA-PG guidelines and the separate 2023 cross-border rules. It formally splits Payment Aggregators into three categories, which matters because a real PAPG's regulatory obligations differ by category:
+
+| Category | Covers |
+|---|---|
+| **PA-O (Online)** | E-commerce / non-physical transactions — what this guide's "OpenPAPG" is modeled on |
+| **PA-P (Physical)** | POS terminals and other physical card/QR acceptance devices |
+| **PA-CB (Cross-Border)** | Aggregating inward/outward cross-border payments |
+
+On settlement timing specifically: there is no longer a single rigid "T+1 for everyone" rule written into the Directions — the exact cycle is now a commercially negotiated term between the PA and each merchant, provided the terms are fair and transparent. What *is* fixed is a floor: crediting merchant funds no later than **T+1 banking day** is a merchant's contractual right that a PA cannot negotiate away.
 
 ## 3.3 Core Vocabulary, Defined Four Ways Each
 
@@ -641,8 +651,24 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 
 ## 7.12 Dispute / Chargeback
 
-- **Purpose:** Manage the formal process when a customer's bank forces a reversal.
+- **Purpose:** Manage the formal process when a customer's bank forces a reversal, or when a customer raises a complaint about a specific UPI transaction through the network's own dispute channel.
 - **Functional requirements:** Track dispute status (`OPENED`, `EVIDENCE_SUBMITTED`, `WON`, `LOST`); hold the disputed amount from settlement until resolved; notify the merchant with clear deadlines for submitting evidence.
+
+**Two distinct dispute paths a real PAPG has to support, not one [INDUSTRY]:**
+
+| Path | Who raises it | Where it's actually handled | Resolution window |
+|---|---|---|---|
+| **Card network chargeback** | Customer, via their issuing bank | The card network's own chargeback/arbitration process, using standardized reason codes, with the PAPG sitting on the acquirer side | Weeks, not days — evidence cycles between issuer, acquirer, and merchant |
+| **UPI complaint via UDIR** | Customer, often directly from their PSP app | NPCI's own centralized dispute platform — not a generic support ticket the PAPG can resolve unilaterally | Fixed by NPCI's own TAT schedule (below), not negotiable per-merchant |
+
+**NPCI's UDIR (Unified Dispute and Issue Resolution) [REGULATORY/INDUSTRY — NPCI-operated system; verify the current TAT table directly at npci.org.in before citing]:** launched in 2020 as an automated, API-driven replacement for the old manual, file-based way UPI complaints used to get resolved between banks. A PAPG that touches UPI should raise and track disputes through UDIR's API rather than inventing its own ad-hoc process, because NPCI's official Turn-Around-Times apply regardless of what the PAPG's own internal SLA promises:
+
+| Dispute Type | Typical NPCI TAT |
+|---|---|
+| Transaction failed at the bank/switch but the customer was still debited | 1–3 working days (many are auto-reversed before a human-driven dispute is even needed) |
+| Suspected fraud or a genuinely contested transaction requiring investigation | 10–15 working days |
+
+- **QA scenarios:** A UDIR-raised dispute's status changes are reflected back into the PAPG's own dispute record (via webhook or scheduled poll against NPCI/the sponsor bank), not left to silently drift out of sync with the network's own state; a dispute that has crossed its expected TAT is surfaced to Operations as overdue rather than sitting unmonitored; a merchant cannot see or act on a UDIR-side dispute's raw NPCI reference before it's been correctly linked back to the original internal `payment_id`.
 
 ## 7.13 Reporting
 
@@ -950,6 +976,7 @@ papg-automation/
 | **Encryption at Rest** | Encrypting sensitive stored data (databases, backups, file storage) so a raw storage breach doesn't directly expose readable sensitive data. |
 | **Secrets Management** | Never storing API keys/passwords in source code; using a dedicated secrets service (Part 9.9) with tightly scoped access. |
 | **Tokenization** | Replacing sensitive data (like a full card number) with a non-sensitive substitute token that's meaningless outside the system that issued it — the actual card data is stored once, in a highly restricted vault, and everywhere else in the system only the token is used **[INDUSTRY]**. |
+| **CoFT (Card-on-File Tokenisation)** | India's concrete, *mandatory* application of the tokenization principle above, not just a best practice **[REGULATORY — RBI mandate; verify current text directly at rbi.org.in before citing]**. Since 1 October 2022, no entity in the card transaction chain other than the card issuer or the card network itself is permitted to store the actual card number, CVV, or expiry date for future/recurring use. A "save this card for next time" checkout feature can only be built on top of a token issued by the card network — a PAPG or merchant that stored raw card data for this purpose before the deadline was required to purge it. |
 | **PCI DSS** | Payment Card Industry Data Security Standard — a set of security requirements for any system that handles card data **[REGULATORY/INDUSTRY STANDARD — verify current version and applicable requirements directly against the official PCI SSC documentation]**. Tokenization (above) is one of the most effective ways to reduce how much of your own infrastructure falls under strict PCI DSS scope in the first place. |
 | **Input Validation** | Rejecting malformed or unexpected input before it reaches business logic — the first line of defense against several attack classes below. |
 | **SQL Injection** | An attack where malicious input is crafted to manipulate a database query **[TECHNICAL]**. Prevented by using parameterized queries/prepared statements, never string-concatenated SQL. |
@@ -1158,6 +1185,15 @@ ISO 20022 messages are typically structured XML (though JSON representations exi
 ## 17.3 Why a PAPG Engineer Should Care
 
 If your platform integrates with banking rails that use ISO 20022 formatting internally, correctly parsing and generating these structured messages (with fields like transaction reference, end-to-end ID, and remittance information) becomes part of your bank-integration adapter layer (Part 9.2's "Bank Adapter" concept) — getting field mappings wrong here is a common source of reconciliation mismatches (Part 15).
+
+## 17.4 ISO 20022 in India, Concretely
+
+Two separate migration stories exist side by side in India, and they're easy to conflate **[REGULATORY — verify current status directly against RBI's published circulars before citing]**:
+
+- **RTGS (high-value transfers):** already ISO 20022-compliant since its October 2013 system upgrade. This is not a pending change — it's been the production messaging format for India's large-value, real-time interbank settlement rail for over a decade.
+- **NEFT and other retail-facing payment systems:** RBI has directed a broader migration of its own operated payment systems to ISO 20022 formatting, on a timeline running through 2025. A rail moving from a proprietary fixed-format message to ISO 20022 gains the same things RTGS already has: structured party fields, a proper end-to-end reference ID, and richer remittance information instead of one flat free-text narration field.
+
+**Practical implication for a bank-adapter layer (Part 9.2):** design the internal payment/settlement data model to hold structured fields — debtor, creditor, end-to-end ID, remittance information — generously from day one, rather than a single flat `narration` string. It's far cheaper to leave a structured field mostly unused today than to retrofit one later after a bank integration you depend on switches its underlying message format.
 
 ---
 

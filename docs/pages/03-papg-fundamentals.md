@@ -7,7 +7,7 @@
 | **What it is** | Pure technology / software layer | Licensed financial intermediary |
 | **Does it touch money?** | No — it only routes encrypted data | Yes — it collects and holds customer funds |
 | **Regulatory license?** | Historically no dedicated "PG license" in India, but still subject to RBI security directions | Yes — mandatory RBI authorization under the Payment and Settlement Systems Act, 2007 **[REGULATORY]** |
-| **Net worth requirement** | Not applicable | Yes — a minimum net-worth threshold set by RBI (verify the current figure directly on rbi.org.in before quoting it, as thresholds and phase-in dates have changed over time) **[REGULATORY]** |
+| **Net worth requirement** | Not applicable | Yes — ₹15 crore net-owned-funds at the time of applying for authorization, rising to ₹25 crore within two years of authorization, under the RBI (Regulation of Payment Aggregators) Directions, 2025 (effective 15 September 2025) **[REGULATORY — verify the current figure directly on rbi.org.in before quoting it in any real document, as thresholds and phase-in dates have changed over time]** |
 | **What it actually does** | Presents the checkout, encrypts card/UPI details, routes the request to the right bank/network, returns success/failure | Onboards merchants (including KYC/KYB checks), holds funds in a nodal/escrow account, settles net amounts to merchants |
 | **Real-world example shape** | An SDK/API/checkout page your app calls | The company operating the nodal bank account your money briefly sits in |
 
@@ -33,8 +33,18 @@ flowchart TD
 
 **The three legal invariants of a nodal account [REGULATORY — general principle; verify exact current RBI wording before citing as law in any real document]:**
 1. **Bankruptcy ring-fencing** — if the PA company goes bankrupt, creditors cannot seize money sitting in the nodal account. It isn't the PA's money.
-2. **No interest for the PA** — the PA generally cannot earn interest on customer funds sitting in the nodal account for its own benefit.
+2. **Interest is restricted, not simply banned** — a PA cannot freely earn interest on the whole balance for its own benefit. The current rule only allows interest on the *core portion* of the escrow balance, defined as the average of the lowest daily balances in each of the preceding 26 fortnights — a formula specifically designed to recognize a genuinely stable minimum balance without letting a PA earn extra return by holding settlement float longer than necessary.
 3. **No operational spending** — the PA cannot pay its own salaries, rent, or cloud bills directly out of the nodal account. It is a pass-through trust account, not a business bank account.
+
+**Current governing framework, concretely [REGULATORY — verify current text directly at rbi.org.in before citing]:** the RBI (Regulation of Payment Aggregators) Directions, 2025 (effective 15 September 2025) is the single, consolidated rulebook now in force — it replaced the earlier 2020–21 PA-PG guidelines and the separate 2023 cross-border rules. It formally splits Payment Aggregators into three categories, which matters because a real PAPG's regulatory obligations differ by category:
+
+| Category | Covers |
+|---|---|
+| **PA-O (Online)** | E-commerce / non-physical transactions — what this guide's "OpenPAPG" is modeled on |
+| **PA-P (Physical)** | POS terminals and other physical card/QR acceptance devices |
+| **PA-CB (Cross-Border)** | Aggregating inward/outward cross-border payments |
+
+On settlement timing specifically: there is no longer a single rigid "T+1 for everyone" rule written into the Directions — the exact cycle is now a commercially negotiated term between the PA and each merchant, provided the terms are fair and transparent. What *is* fixed is a floor: crediting merchant funds no later than **T+1 banking day** is a merchant's contractual right that a PA cannot negotiate away.
 
 ## 3.3 Core Vocabulary, Defined Four Ways Each
 
