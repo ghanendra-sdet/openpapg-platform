@@ -21,6 +21,8 @@
 
 **Realistic PAPG failure scenario applying these concepts:** the primary database region goes fully offline. A well-designed system fails over to a standby in a different region within its defined RTO, with data loss bounded by its defined RPO — and this entire sequence should be something the team has actually tested, not just documented on paper.
 
+**This isn't optional engineering nicety for a PA specifically [REGULATORY — verify current text directly at rbi.org.in before citing]:** business continuity planning and disaster recovery are explicit obligations under the RBI Payment Aggregator framework (Part 3.2, Part 30's matrix), not just good practice — an authorized PA is expected to maintain a board-approved BCP/DR policy and undergo periodic information-systems/cybersecurity audits, with results reportable to RBI. A PAPG's DR posture is therefore something an auditor can ask to see documented evidence of, not just something an SRE team privately maintains for its own operational comfort.
+
 ## 13.2 Observability: How You Actually Know the System Is Healthy
 
 Reliability engineering (13.1) is about *what the system should do* when something fails. Observability is a different, equally essential question: **how do the humans running the system actually find out something is wrong, and figure out why, fast enough to matter?** A perfectly resilient system nobody can see into is still operationally dangerous — a slow leak or a creeping error rate can go unnoticed for days without it.

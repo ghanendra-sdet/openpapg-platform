@@ -42,3 +42,4 @@
   - [27. Learning Path](pages/27-learning-path.md)
   - [28. Research Methodology](pages/28-research-methodology.md)
   - [29. Project-Building Track](pages/29-project-building-track.md)
+  - [30. Regulatory Traceability Matrix](pages/30-regulatory-traceability-matrix.md)

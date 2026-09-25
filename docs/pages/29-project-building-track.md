@@ -60,9 +60,3 @@ If you're building `openpapg-platform` as a hands-on learning project following 
 4. Treat every "what can go wrong" scenario in Part 8 as a requirement, not an afterthought — a prototype that only handles the happy path isn't demonstrating PAPG engineering skill; correctly handling the failure scenarios is the actual skill this domain rewards.
 
 ---
-
-## Closing Note
-
-This guide is long on purpose — payments is a domain where the *edge cases* (a timeout, a duplicate webhook, a mid-flight network drop) matter as much as the happy path, often more, because they're exactly where real money gets lost, duplicated, or stuck if the system isn't built to handle them deliberately. If you've read this end to end, you now have the same vocabulary and mental model a working payments engineer uses — the next step is applying it, one phase of Part 20's roadmap at a time.
-
-*This guide lives alongside the code it describes — see the repo root [`README.md`](../README.md) for current build status and how to run what's been built so far against Part 20's roadmap.*

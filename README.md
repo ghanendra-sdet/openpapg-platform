@@ -5,15 +5,17 @@ complete, self-contained research guide *and* the actual codebase that follows i
 
 ## Start Here
 
-**The complete, zero-to-builder PAPG guide** — 29 parts covering money movement fundamentals, the
+**The complete, zero-to-builder PAPG guide** — 30 parts covering money movement fundamentals, the
 Indian payment ecosystem (RBI, NPCI, UPI, IMPS, NEFT, RTGS, PSP Banks, TPAPs, TSPs), PAPG
 architecture, the full payment lifecycle and state machine, every product module, a complete
 technology stack blueprint, DevOps, QA/SDET strategy, security, reliability & observability,
-performance engineering, database/ledger design, settlement, reconciliation, ISO 20022, API and
-frontend design, a 12-phase development roadmap, team structure, a sample architecture, 20
-real-world failure scenarios, a full test case library, glossary, and a project-building track —
-written so a non-technical beginner and a junior developer can both follow it end to end. Indian
-context and ₹ throughout, animated diagrams for the key flows, light/dark mode.
+performance engineering, database/ledger design, settlement, reconciliation, ISO 20022 & ISO 8583,
+card networks and 3D Secure, recurring payments (NACH/UPI AutoPay), API and frontend design, a
+12-phase development roadmap, team structure, a sample architecture, 20 real-world failure
+scenarios, a full test case library, glossary, a project-building track, and a regulatory
+traceability matrix — written so a non-technical beginner and a junior developer can both follow
+it end to end. Indian context and ₹ throughout, animated diagrams for the key flows, light/dark
+mode.
 
 Two ways to read it:
 

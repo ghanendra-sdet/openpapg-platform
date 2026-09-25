@@ -155,6 +155,17 @@ Both mechanisms share the same core AFA-exemption principle: below a defined per
 
 - **QA scenarios:** A UDIR-raised dispute's status changes are reflected back into the PAPG's own dispute record (via webhook or scheduled poll against NPCI/the sponsor bank), not left to silently drift out of sync with the network's own state; a dispute that has crossed its expected TAT is surfaced to Operations as overdue rather than sitting unmonitored; a merchant cannot see or act on a UDIR-side dispute's raw NPCI reference before it's been correctly linked back to the original internal `payment_id`.
 
+**Inside the card-network chargeback path: representment, pre-arbitration, arbitration [INDUSTRY — exact windows and fees are set by each card network's own operating regulations, which are licensed documents, not fully public; the figures below are commonly-reported industry figures, not sourced from an official Visa/Mastercard rulebook, and must be verified against the current signed network agreement before being relied on]:** a card chargeback isn't necessarily final the moment it's raised — there's a whole appeal-like process behind it that a PAPG's dispute module needs to model as real, distinct states, not a single "disputed" flag:
+
+| Stage | What happens | Who acts | Commonly-reported window |
+|---|---|---|---|
+| **Chargeback raised** | The issuer forces the reversal, on the cardholder's complaint | Issuer, on the customer's behalf | — |
+| **Representment** | The merchant (via the acquirer/PA) submits evidence to fight the chargeback | Merchant / acquirer / PA | Often reported as roughly 20–45 days, network-dependent |
+| **Pre-arbitration** | If the issuer disagrees with the representment outcome, it can reopen the case with new evidence | Issuer | Often reported as roughly 30 days |
+| **Arbitration** | An unresolved dispute escalates to the card network itself for a final, binding ruling | Card network | Final stage — the losing side is typically billed a real case-filing fee by the network |
+
+**Why this matters for the PAPG's dispute state machine:** `WON` and `LOST` (from the status list above) are each reachable from *multiple* points in this chain — a merchant can win at representment and the story ends there, or win at representment and still lose later if the issuer escalates to pre-arbitration and then arbitration. A dispute record that only stores one flat status without preserving *which stage* produced that status makes it impossible to later analyze where the PAPG's own evidence-submission process is actually losing cases.
+
 ## 7.13 Reporting
 
 - **Purpose:** Give merchants and internal teams visibility — transaction reports, settlement reports, tax-relevant statements.

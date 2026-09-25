@@ -19,7 +19,7 @@ You do **not** need to read it top to bottom in one sitting. Read Part 1 and Par
 | A junior/mid developer who wants to build this | 1 → 14 in order (covers fundamentals through performance, including the **9** Tech Stack blueprint), then **18** (API Design) → **21** (Database & Ledger) → **20** (Development Roadmap) |
 | An architect / engineering lead | Skim 1 → 8, then **9 → 17** (Tech Stack through ISO 20022) and **24** (Sample Architecture) |
 | A product/business person | 1 → 8, then **16** (Settlement math) → **22** (Team Structure) — skip the deep tech parts |
-| Someone who wants to actually launch a PAPG startup | Read everything, but pay special attention to **29** (Project-Building Track) and the repeated **"Prototype vs. Production"** warnings throughout |
+| Someone who wants to actually launch a PAPG startup | Read everything, but pay special attention to **29** (Project-Building Track), **30** (Regulatory Traceability Matrix), and the repeated **"Prototype vs. Production"** warnings throughout |
 
 Every technical term is explained in plain language the first time it's used. If you forget one later, **Part 26 (Glossary)** has every term defined four ways: simple meaning, technical meaning, a real example, and where it's used in this guide.
 
@@ -27,7 +27,7 @@ Every fact in this guide is labeled so you know how much to trust it:
 
 | Label | Meaning |
 |---|---|
-| **[REGULATORY]** | A real rule from RBI, NPCI, or another official body — cited with a source. Verify against the live source before treating it as current, since regulations change. |
+| **[REGULATORY]** | A real rule from RBI, NPCI, or another official body — cited with a source. Verify against the live source before treating it as current, since regulations change. **Part 30** collects every regulatory claim in the guide into one traceability matrix. |
 | **[INDUSTRY]** | Standard practice across the payments industry generally — not a specific law, but how things are commonly done. |
 | **[TECHNICAL]** | A software engineering fact or standard (how TCP works, what ACID means) — not payments-specific. |
 | **[ILLUSTRATIVE]** | A made-up but realistic example — a name, an amount, a fake API response — used to make a concept concrete. Never treat these as real numbers, real endpoints, or real regulatory limits. |
@@ -724,6 +724,17 @@ Both mechanisms share the same core AFA-exemption principle: below a defined per
 
 - **QA scenarios:** A UDIR-raised dispute's status changes are reflected back into the PAPG's own dispute record (via webhook or scheduled poll against NPCI/the sponsor bank), not left to silently drift out of sync with the network's own state; a dispute that has crossed its expected TAT is surfaced to Operations as overdue rather than sitting unmonitored; a merchant cannot see or act on a UDIR-side dispute's raw NPCI reference before it's been correctly linked back to the original internal `payment_id`.
 
+**Inside the card-network chargeback path: representment, pre-arbitration, arbitration [INDUSTRY — exact windows and fees are set by each card network's own operating regulations, which are licensed documents, not fully public; the figures below are commonly-reported industry figures, not sourced from an official Visa/Mastercard rulebook, and must be verified against the current signed network agreement before being relied on]:** a card chargeback isn't necessarily final the moment it's raised — there's a whole appeal-like process behind it that a PAPG's dispute module needs to model as real, distinct states, not a single "disputed" flag:
+
+| Stage | What happens | Who acts | Commonly-reported window |
+|---|---|---|---|
+| **Chargeback raised** | The issuer forces the reversal, on the cardholder's complaint | Issuer, on the customer's behalf | — |
+| **Representment** | The merchant (via the acquirer/PA) submits evidence to fight the chargeback | Merchant / acquirer / PA | Often reported as roughly 20–45 days, network-dependent |
+| **Pre-arbitration** | If the issuer disagrees with the representment outcome, it can reopen the case with new evidence | Issuer | Often reported as roughly 30 days |
+| **Arbitration** | An unresolved dispute escalates to the card network itself for a final, binding ruling | Card network | Final stage — the losing side is typically billed a real case-filing fee by the network |
+
+**Why this matters for the PAPG's dispute state machine:** `WON` and `LOST` (from the status list above) are each reachable from *multiple* points in this chain — a merchant can win at representment and the story ends there, or win at representment and still lose later if the issuer escalates to pre-arbitration and then arbitration. A dispute record that only stores one flat status without preserving *which stage* produced that status makes it impossible to later analyze where the PAPG's own evidence-submission process is actually losing cases.
+
 ## 7.13 Reporting
 
 - **Purpose:** Give merchants and internal teams visibility — transaction reports, settlement reports, tax-relevant statements.
@@ -1072,6 +1083,8 @@ A typical e-commerce catalog app leaking data is bad. A PAPG platform has an add
 
 **Realistic PAPG failure scenario applying these concepts:** the primary database region goes fully offline. A well-designed system fails over to a standby in a different region within its defined RTO, with data loss bounded by its defined RPO — and this entire sequence should be something the team has actually tested, not just documented on paper.
 
+**This isn't optional engineering nicety for a PA specifically [REGULATORY — verify current text directly at rbi.org.in before citing]:** business continuity planning and disaster recovery are explicit obligations under the RBI Payment Aggregator framework (Part 3.2, Part 30's matrix), not just good practice — an authorized PA is expected to maintain a board-approved BCP/DR policy and undergo periodic information-systems/cybersecurity audits, with results reportable to RBI. A PAPG's DR posture is therefore something an auditor can ask to see documented evidence of, not just something an SRE team privately maintains for its own operational comfort.
+
 ## 13.2 Observability: How You Actually Know the System Is Healthy
 
 Reliability engineering (13.1) is about *what the system should do* when something fails. Observability is a different, equally essential question: **how do the humans running the system actually find out something is wrong, and figure out why, fast enough to matter?** A perfectly resilient system nobody can see into is still operationally dangerous — a slow leak or a creeping error rate can go unnoticed for days without it.
@@ -1248,6 +1261,19 @@ Two separate migration stories exist side by side in India, and they're easy to 
 - **NEFT and other retail-facing payment systems:** RBI has directed a broader migration of its own operated payment systems to ISO 20022 formatting, on a timeline running through 2025. A rail moving from a proprietary fixed-format message to ISO 20022 gains the same things RTGS already has: structured party fields, a proper end-to-end reference ID, and richer remittance information instead of one flat free-text narration field.
 
 **Practical implication for a bank-adapter layer (Part 9.2):** design the internal payment/settlement data model to hold structured fields — debtor, creditor, end-to-end ID, remittance information — generously from day one, rather than a single flat `narration` string. It's far cheaper to leave a structured field mostly unused today than to retrofit one later after a bank integration you depend on switches its underlying message format.
+
+## 17.5 ISO 8583: The Standard Still Behind Most Card Authorizations
+
+Parts 17.1–17.4 covered ISO 20022, the modern messaging standard bank transfers are migrating toward. Card transactions largely still run on a different, older standard: **ISO 8583** **[TECHNICAL/INDUSTRY — verify current usage directly against the relevant card network's own current technical documentation before citing]**.
+
+| | ISO 8583 | ISO 20022 |
+|---|---|---|
+| **Scope** | Card-based transaction authorization specifically | A universal standard spanning payments, securities, trade finance, FX, and more |
+| **Format** | A compact, bitmap-based binary/fixed-position format — a bitmap header signals which data elements are present, and each element sits at a defined position | Structured XML (or JSON in some modern implementations), self-describing rather than position-dependent |
+| **Where it's used in a PAPG's world today** | The authorization rail underneath most live card transactions — a card network's core switch still speaks 8583 even where that same network also offers newer ISO 20022-based APIs for other purposes | Increasingly used for bank-to-bank rails (RTGS since 2013; NEFT migrating) and offered by some networks for newer, non-authorization use cases |
+| **Migration status** | No country has mandated a full card-authorization migration to ISO 20022; card networks have publicly favored a market-driven pace over a forced cutover | The clear direction for RBI-operated bank rails specifically, per RBI's own stated migration position (17.4) |
+
+**Practical implication:** a PAPG's card adapter (Part 9.2) and its bank-transfer adapters are very likely integrating against two structurally different message formats even within the same platform. Don't assume one shared "payment message" parsing layer can cleanly serve both without an explicit translation step at the boundary — a field that's a fixed-position bitmap entry on the card side has no natural equivalent shape on the XML/structured bank-transfer side.
 
 ---
 
@@ -1855,6 +1881,44 @@ If you're building `openpapg-platform` as a hands-on learning project following 
 2. Build the **ledger (Phase 5)** carefully and early — it's the part every other phase depends on architecturally, and the part most worth getting right the first time rather than retrofitting later.
 3. Write tests **as you build**, using Part 25's test library as a running checklist — not as a separate phase bolted on afterward.
 4. Treat every "what can go wrong" scenario in Part 8 as a requirement, not an afterthought — a prototype that only handles the happy path isn't demonstrating PAPG engineering skill; correctly handling the failure scenarios is the actual skill this domain rewards.
+
+---
+
+# PART 30 — Regulatory Traceability Matrix
+
+Every `[REGULATORY]`-labeled claim made across Parts 1–29 is collected here in one place, so you never have to hunt back through 29 parts to find where a specific rule was cited or what it actually implies for the platform. Treat this as an **index into the guide**, not a replacement for reading the primary source — every row still carries the same standing instruction the rest of this guide does: **verify directly against the current official publication before relying on it in any real decision.**
+
+## 30.1 How to Read This Table
+
+| Column | Meaning |
+|---|---|
+| **Regulation / Rule** | The specific framework or requirement, as named in this guide |
+| **Authority** | Who issues and enforces it |
+| **Applies To** | Which participant in the ecosystem (Part 2.3) it binds |
+| **Core Requirement** | What it actually obligates, in one line |
+| **Impact if Ignored** | What breaks — product, technical, or operational — if a PAPG treats this as optional |
+| **Guide Part** | Where this guide explains it in full |
+| **Verify Before Citing** | Where to check the current, authoritative text |
+
+## 30.2 The Matrix
+
+| Regulation / Rule | Authority | Applies To | Core Requirement | Impact if Ignored | Guide Part | Verify Before Citing |
+|---|---|---|---|---|---|---|
+| RBI (Regulation of Payment Aggregators) Directions, 2025 | RBI | Payment Aggregators (PA-O / PA-P / PA-CB) | Authorization required to operate as a PA; ₹15cr net worth at application, ₹25cr within 2 years; consolidated framework replacing the 2020–21 guidelines | Operating as an unauthorized PA; miscalculating capital-adequacy compliance | 3.1, 3.2 | rbi.org.in |
+| Escrow / nodal account rules | RBI | Payment Aggregators | Customer funds held in a ring-fenced escrow account at a scheduled commercial bank; interest limited to the "core portion" (26-fortnight lowest-balance average); no PA operational spending from the account | Commingling customer funds with operating funds; miscalculating permissible interest | 3.2 | rbi.org.in |
+| Payment and Settlement Systems Act, 2007 (incl. Section 10A) | RBI / Government of India | Payment system operators generally; Section 10A specifically covers MDR | Legal basis for RBI's authority to regulate payment systems; Section 10A mandates zero MDR on RuPay debit and UPI transactions | Charging a merchant MDR on an instrument where it's legally prohibited | 2.6, 3.1 | rbi.org.in |
+| UDIR (Unified Dispute and Issue Resolution) | NPCI | UPI-participating banks, PSPs, TPAPs | UPI complaints/disputes must be raised and tracked through NPCI's own centralized platform, on NPCI's own TAT schedule | Building an ad-hoc dispute process that silently drifts out of sync with the network's authoritative dispute state | 7.12 | npci.org.in |
+| Card-on-File Tokenisation (CoFT) mandate | RBI | Merchants, PAs, PGs — anyone in the card transaction chain except the issuer/network | Since 1 Oct 2022, raw card number/CVV/expiry cannot be stored for recurring/future use by any party except the card issuer or network | Storing raw card data for a "save this card" feature — a direct compliance violation, not just a security weakness | 12.1 | rbi.org.in |
+| Additional Factor of Authentication (AFA) / 3D Secure | RBI | Card-not-present transactions | A second authentication factor is mandatory beyond the card number itself | Approving a card-not-present transaction on card data alone | 7.5 | rbi.org.in |
+| Digital Payments — E-Mandate Framework | RBI | Recurring-payment mandates (NACH and UPI AutoPay alike) | First debit under a mandate requires full AFA; subsequent debits below the threshold don't, but require advance customer notification and a working cancellation path | Silently debiting a customer without the required pre-debit notice, even where AFA itself is legitimately skipped | 7.5 | rbi.org.in |
+| PCI DSS | PCI Security Standards Council (industry body, not a government regulator) | Any system that stores, processes, or transmits card data | A defined set of security controls over the cardholder data environment | Non-compliance can mean loss of the ability to process card payments at all, independent of any RBI action | 12.1 | pcisecuritystandards.org |
+| RTGS on ISO 20022 | RBI | High-value interbank transfers | RTGS has run on ISO 20022-formatted messaging since its 2013 system upgrade | Assuming RTGS integration requires a legacy proprietary format when it's actually been ISO 20022 for over a decade | 17.4 | rbi.org.in |
+| NEFT/retail-rail ISO 20022 migration | RBI | RBI-operated retail payment systems | A directed migration of RBI's own operated systems to ISO 20022 formatting | Building a bank-adapter data model too flat (a single narration string) to hold the structured fields the migration introduces | 17.4 | rbi.org.in |
+| Business continuity / DR obligations for PAs | RBI | Authorized Payment Aggregators | A board-approved BCP/DR policy and periodic information-systems/cybersecurity audit, reportable to RBI | Treating DR as a purely internal SRE concern with nothing an external auditor can ask to see evidence of | 13.1 | rbi.org.in |
+
+## 30.3 What's Deliberately Not in This Table
+
+This matrix covers what this guide actually researched and cited. It is **not** a complete regulatory-compliance checklist for launching a real PA — notably absent, and requiring dedicated legal/compliance research before any real launch: full KYC/AML/PMLA obligations, FEMA implications for any cross-border (PA-CB) flow, GST treatment of PA fees, IT Act / CERT-In incident-reporting obligations, and any state-specific or sector-specific rules for particular merchant categories. **[REGULATORY — this guide's coverage is a starting map, not a compliance sign-off]**.
 
 ---
 
