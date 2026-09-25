@@ -169,6 +169,21 @@ The responsibility table above is enough to build a mental model, but UPI specif
 
 **[REGULATORY]** NPCI requires any app offering UPI to either be a bank with its own direct connection, or a TPAP formally onboarded through a partner PSP Bank under NPCI's own TPAP guidelines — a company cannot simply "add UPI" to an app without going through one of these two paths.
 
+**The UPI ecosystem, who connects to whom [ILLUSTRATIVE — structural relationships only, not a specific transaction's message flow, which Part 2.5's sequence diagram already covers]:**
+
+```mermaid
+flowchart LR
+    Customer([Customer]) --> TPAP["TPAP<br/>Google Pay / PhonePe"]
+    TPAP --> PSPBank["PSP Bank<br/>issues the VPA"]
+    PSPBank --> NPCI["NPCI<br/>UPI Switch"]
+    NPCI --> Issuer["Issuer Bank<br/>customer's actual bank"]
+    NPCI --> AcqBank["Acquirer Bank"]
+    AcqBank --> PAPG["PA / PG<br/>e.g. OpenPAPG"]
+    PAPG --> Merchant([Merchant])
+```
+
+Not every UPI transaction routes through a PA/PG on the merchant side — a merchant can integrate directly with an acquiring bank's own UPI stack without a PA/PG in between at all. The diagram shows the *shape* most PAPG-relevant transactions take, not a claim that this exact path is the only one that exists.
+
 **Why this matters for a PAPG specifically:** if OpenPAPG wants to accept UPI payments, it almost always integrates as a merchant-side technical layer sitting *in front of* one or more PSP Banks (or a bank's own UPI stack) — it is not, by default, a TPAP itself, and does not need to be one just to accept UPI payments from customers using their own existing UPI apps.
 
 ### TSP — a different, card-specific "T" acronym
@@ -787,6 +802,28 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
   - **Wallets:** Integration with each supported wallet provider's own API.
 - **QA scenarios:** Each method's specific failure modes are tested independently (wrong UPI PIN vs. expired card vs. wallet insufficient balance are different code paths with different correct behaviors).
 
+**Who's who in a card payment, structurally [ILLUSTRATIVE — relationships, not one specific transaction's message flow]:**
+
+```mermaid
+flowchart LR
+    Cardholder([Cardholder]) --> Merchant([Merchant])
+    Merchant --> PG["PG<br/>captures & routes"]
+    PG --> PA["PA<br/>Part 3.1"]
+    PA --> Acquirer["Acquirer<br/>merchant-side bank"]
+    Acquirer --> Network["Card Network<br/>Visa / Mastercard / RuPay"]
+    Network --> Issuer["Issuer<br/>cardholder's bank"]
+```
+
+| Role | Who Does What |
+|---|---|
+| **Cardholder** | Owns the card, authenticates the transaction |
+| **Merchant** | Sells the goods/service |
+| **PG** | Technology layer — captures and routes the request (Part 3.1) |
+| **PA** | Licensed entity — holds funds in transit (Part 3.1, 3.2) |
+| **Acquirer** | The bank connected to the merchant/PA side |
+| **Card Network** | Routes the request between acquirer and issuer, sets scheme rules (Part 2.6) |
+| **Issuer** | The cardholder's own bank — authenticates and authorizes |
+
 **The full card lifecycle, before drilling into any one stage:** a card payment is five distinct stages, each owned by a different party, not one undifferentiated "card payment" step:
 
 ```mermaid
@@ -832,6 +869,8 @@ sequenceDiagram
     Acquirer->>PG: Funds reach the nodal account (Part 3.2)
     end
 ```
+
+<div class="diagram-legend"><strong>Legend:</strong> each colored band is one stage, owned by a different party — the diagram deliberately does not compress them into fewer boxes, because a QA scenario or a bug report needs to be able to say which one of the five actually failed.</div>
 
 **Why five stages, not one:** each stage can fail independently, with a different correct system response. Authentication failing (wrong OTP) is not the same bug class as authorization failing (issuer declines) — Part 4.3's "Card Authentication Succeeds, Authorization Fails" scenario exists specifically because collapsing these into one step makes that entire failure class invisible. Capture failing after a successful authorization means held funds that were never actually taken — a real customer-facing problem if forgotten (Part 25.4). Clearing and settlement are typically invisible to the PAPG's own application logic (they happen between the acquirer, network, and issuer on their own batch schedule) but are exactly why "authorized" and "money actually in the nodal account" can be separated by real time — reinforcing 4.1.1's message-flow-vs-money-flow point.
 
@@ -1224,6 +1263,26 @@ Load Balancer (traffic gradually shifted)
 Production
 ```
 
+**The "Security Scan" step above, expanded — this is where DevSecOps actually lives, not as one generic box:**
+
+```mermaid
+flowchart TD
+    PR[Pull Request] --> CR[Code Review]
+    CR --> UT[Unit Tests]
+    UT --> SAST["SAST<br/>(static code analysis)"]
+    SAST --> DEP["Dependency Scan<br/>(known-vulnerable packages)"]
+    DEP --> SEC["Secret Scan<br/>(no keys/passwords committed)"]
+    SEC --> Build[Build]
+    Build --> IMG["Container Scan<br/>(image vulnerabilities)"]
+    IMG --> IT[Integration Tests]
+    IT --> Deploy[Deploy]
+    Deploy --> Smoke["Smoke Tests"]
+    Smoke --> Monitor[Monitoring]
+    Monitor -->|regression detected| Rollback["Rollback<br/>(Part 10.2's Blue-Green/Canary)"]
+```
+
+<div class="diagram-legend">Each scan type catches a different class of problem a single "security scan" label would hide: SAST catches code-level flaws before anything runs; a dependency scan catches vulnerabilities you didn't write but pulled in; a secret scan catches committed credentials specifically (a different failure mode from either); a container scan catches vulnerabilities in the base image and OS packages, which neither of the above two touch.</div>
+
 ## 10.2 Every Component, Explained
 
 | Component | Purpose |
@@ -1247,6 +1306,18 @@ Production
 # PART 11 — QA / SDET Master Strategy
 
 ## 11.1 The Full Testing Pyramid for a PAPG
+
+```mermaid
+flowchart TD
+    U["Unit Tests<br/>most numerous, fastest, cheapest"]
+    A["API / Integration Tests"]
+    C["Contract Tests"]
+    E["End-to-End Tests"]
+    P["Performance / Security / Resilience<br/>fewest, slowest, most expensive"]
+    U --> A --> C --> E --> P
+```
+
+<div class="diagram-legend">Volume and speed run in opposite directions: unit tests are cheap enough to run thousands of times a day; the top layer (chaos/load/security testing) is expensive enough to run far less often. A PAPG-specific layer sits *around* this whole pyramid, not inside any one level of it — idempotency, webhook, reconciliation, settlement, and refund/reversal/chargeback testing (Part 25) all cut across every layer above rather than belonging to just one.</div>
 
 | Layer | What It Covers | Example |
 |---|---|---|
@@ -1307,6 +1378,22 @@ papg-automation/
 # PART 12 — Security
 
 ## 12.1 Core Areas
+
+**Security as layers, before the concept-by-concept table below:** no single control is "the security" — a PAPG's defenses are layered, so a failure at any one layer doesn't expose everything behind it.
+
+```mermaid
+flowchart TD
+    A[Internet] --> B["WAF / DDoS Protection"]
+    B --> C["API Gateway<br/>(rate limiting, Part 9.3)"]
+    C --> D["Authentication / Authorization<br/>(RBAC, Part 7.3)"]
+    D --> E["Application Security<br/>(input validation, injection defenses)"]
+    E --> F["Encryption<br/>(TLS in transit)"]
+    F --> G["Secrets / KMS / HSM"]
+    G --> H["Database<br/>(encryption at rest)"]
+    H --> I["Audit / Monitoring<br/>(Part 13.2, immutable logs)"]
+```
+
+<div class="diagram-legend">Each layer assumes the ones before it can fail — that's the point of defense-in-depth. A WAF stopping most junk traffic doesn't mean the API Gateway can skip its own auth checks; a passed auth check doesn't mean application code can skip input validation.</div>
 
 | Area | Explanation |
 |---|---|
@@ -2117,6 +2204,8 @@ flowchart TD
     Processing -.webhook.-> Merchant
     Ledger --> Monitoring["Monitoring / Audit / Compliance<br/>(Part 12, 13, 30)"]
 ```
+
+<div class="diagram-legend"><strong>Legend:</strong> solid arrow = request/data moving forward in the main flow. Dashed arrow = an asynchronous callback (the webhook, firing independently of the main flow's own progress). Every box name links to the Part that covers it — this diagram is intentionally a map, not a replacement for reading those parts.</div>
 
 **How to use this map:** if you're not sure which part of the guide explains something you're building, find it on this diagram first — every box names the Part that covers it in depth. This is deliberately the *last* diagram in the guide's architecture section, not the first, because it only actually makes sense once every piece it references has already been explained on its own.
 

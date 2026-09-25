@@ -59,6 +59,21 @@ The responsibility table above is enough to build a mental model, but UPI specif
 
 **[REGULATORY]** NPCI requires any app offering UPI to either be a bank with its own direct connection, or a TPAP formally onboarded through a partner PSP Bank under NPCI's own TPAP guidelines — a company cannot simply "add UPI" to an app without going through one of these two paths.
 
+**The UPI ecosystem, who connects to whom [ILLUSTRATIVE — structural relationships only, not a specific transaction's message flow, which Part 2.5's sequence diagram already covers]:**
+
+```mermaid
+flowchart LR
+    Customer([Customer]) --> TPAP["TPAP<br/>Google Pay / PhonePe"]
+    TPAP --> PSPBank["PSP Bank<br/>issues the VPA"]
+    PSPBank --> NPCI["NPCI<br/>UPI Switch"]
+    NPCI --> Issuer["Issuer Bank<br/>customer's actual bank"]
+    NPCI --> AcqBank["Acquirer Bank"]
+    AcqBank --> PAPG["PA / PG<br/>e.g. OpenPAPG"]
+    PAPG --> Merchant([Merchant])
+```
+
+Not every UPI transaction routes through a PA/PG on the merchant side — a merchant can integrate directly with an acquiring bank's own UPI stack without a PA/PG in between at all. The diagram shows the *shape* most PAPG-relevant transactions take, not a claim that this exact path is the only one that exists.
+
 **Why this matters for a PAPG specifically:** if OpenPAPG wants to accept UPI payments, it almost always integrates as a merchant-side technical layer sitting *in front of* one or more PSP Banks (or a bank's own UPI stack) — it is not, by default, a TPAP itself, and does not need to be one just to accept UPI payments from customers using their own existing UPI apps.
 
 ### TSP — a different, card-specific "T" acronym

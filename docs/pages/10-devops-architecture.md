@@ -32,6 +32,26 @@ Load Balancer (traffic gradually shifted)
 Production
 ```
 
+**The "Security Scan" step above, expanded — this is where DevSecOps actually lives, not as one generic box:**
+
+```mermaid
+flowchart TD
+    PR[Pull Request] --> CR[Code Review]
+    CR --> UT[Unit Tests]
+    UT --> SAST["SAST<br/>(static code analysis)"]
+    SAST --> DEP["Dependency Scan<br/>(known-vulnerable packages)"]
+    DEP --> SEC["Secret Scan<br/>(no keys/passwords committed)"]
+    SEC --> Build[Build]
+    Build --> IMG["Container Scan<br/>(image vulnerabilities)"]
+    IMG --> IT[Integration Tests]
+    IT --> Deploy[Deploy]
+    Deploy --> Smoke["Smoke Tests"]
+    Smoke --> Monitor[Monitoring]
+    Monitor -->|regression detected| Rollback["Rollback<br/>(Part 10.2's Blue-Green/Canary)"]
+```
+
+<div class="diagram-legend">Each scan type catches a different class of problem a single "security scan" label would hide: SAST catches code-level flaws before anything runs; a dependency scan catches vulnerabilities you didn't write but pulled in; a secret scan catches committed credentials specifically (a different failure mode from either); a container scan catches vulnerabilities in the base image and OS packages, which neither of the above two touch.</div>
+
 ## 10.2 Every Component, Explained
 
 | Component | Purpose |

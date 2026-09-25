@@ -2,6 +2,18 @@
 
 ## 11.1 The Full Testing Pyramid for a PAPG
 
+```mermaid
+flowchart TD
+    U["Unit Tests<br/>most numerous, fastest, cheapest"]
+    A["API / Integration Tests"]
+    C["Contract Tests"]
+    E["End-to-End Tests"]
+    P["Performance / Security / Resilience<br/>fewest, slowest, most expensive"]
+    U --> A --> C --> E --> P
+```
+
+<div class="diagram-legend">Volume and speed run in opposite directions: unit tests are cheap enough to run thousands of times a day; the top layer (chaos/load/security testing) is expensive enough to run far less often. A PAPG-specific layer sits *around* this whole pyramid, not inside any one level of it — idempotency, webhook, reconciliation, settlement, and refund/reversal/chargeback testing (Part 25) all cut across every layer above rather than belonging to just one.</div>
+
 | Layer | What It Covers | Example |
 |---|---|---|
 | **Unit Testing** | Individual functions/classes in isolation | Fee calculation logic given a specific merchant rate |

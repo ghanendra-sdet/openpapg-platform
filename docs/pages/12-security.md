@@ -2,6 +2,22 @@
 
 ## 12.1 Core Areas
 
+**Security as layers, before the concept-by-concept table below:** no single control is "the security" — a PAPG's defenses are layered, so a failure at any one layer doesn't expose everything behind it.
+
+```mermaid
+flowchart TD
+    A[Internet] --> B["WAF / DDoS Protection"]
+    B --> C["API Gateway<br/>(rate limiting, Part 9.3)"]
+    C --> D["Authentication / Authorization<br/>(RBAC, Part 7.3)"]
+    D --> E["Application Security<br/>(input validation, injection defenses)"]
+    E --> F["Encryption<br/>(TLS in transit)"]
+    F --> G["Secrets / KMS / HSM"]
+    G --> H["Database<br/>(encryption at rest)"]
+    H --> I["Audit / Monitoring<br/>(Part 13.2, immutable logs)"]
+```
+
+<div class="diagram-legend">Each layer assumes the ones before it can fail — that's the point of defense-in-depth. A WAF stopping most junk traffic doesn't mean the API Gateway can skip its own auth checks; a passed auth check doesn't mean application code can skip input validation.</div>
+
 | Area | Explanation |
 |---|---|
 | **OWASP** | The Open Web Application Security Project — publishes the widely referenced "OWASP Top 10" list of the most common web application vulnerability classes **[INDUSTRY]**. A useful baseline checklist, not a complete security program on its own. |

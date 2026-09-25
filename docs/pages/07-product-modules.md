@@ -70,6 +70,28 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
   - **Wallets:** Integration with each supported wallet provider's own API.
 - **QA scenarios:** Each method's specific failure modes are tested independently (wrong UPI PIN vs. expired card vs. wallet insufficient balance are different code paths with different correct behaviors).
 
+**Who's who in a card payment, structurally [ILLUSTRATIVE — relationships, not one specific transaction's message flow]:**
+
+```mermaid
+flowchart LR
+    Cardholder([Cardholder]) --> Merchant([Merchant])
+    Merchant --> PG["PG<br/>captures & routes"]
+    PG --> PA["PA<br/>Part 3.1"]
+    PA --> Acquirer["Acquirer<br/>merchant-side bank"]
+    Acquirer --> Network["Card Network<br/>Visa / Mastercard / RuPay"]
+    Network --> Issuer["Issuer<br/>cardholder's bank"]
+```
+
+| Role | Who Does What |
+|---|---|
+| **Cardholder** | Owns the card, authenticates the transaction |
+| **Merchant** | Sells the goods/service |
+| **PG** | Technology layer — captures and routes the request (Part 3.1) |
+| **PA** | Licensed entity — holds funds in transit (Part 3.1, 3.2) |
+| **Acquirer** | The bank connected to the merchant/PA side |
+| **Card Network** | Routes the request between acquirer and issuer, sets scheme rules (Part 2.6) |
+| **Issuer** | The cardholder's own bank — authenticates and authorizes |
+
 **The full card lifecycle, before drilling into any one stage:** a card payment is five distinct stages, each owned by a different party, not one undifferentiated "card payment" step:
 
 ```mermaid
@@ -115,6 +137,8 @@ sequenceDiagram
     Acquirer->>PG: Funds reach the nodal account (Part 3.2)
     end
 ```
+
+<div class="diagram-legend"><strong>Legend:</strong> each colored band is one stage, owned by a different party — the diagram deliberately does not compress them into fewer boxes, because a QA scenario or a bug report needs to be able to say which one of the five actually failed.</div>
 
 **Why five stages, not one:** each stage can fail independently, with a different correct system response. Authentication failing (wrong OTP) is not the same bug class as authorization failing (issuer declines) — Part 4.3's "Card Authentication Succeeds, Authorization Fails" scenario exists specifically because collapsing these into one step makes that entire failure class invisible. Capture failing after a successful authorization means held funds that were never actually taken — a real customer-facing problem if forgotten (Part 25.4). Clearing and settlement are typically invisible to the PAPG's own application logic (they happen between the acquirer, network, and issuer on their own batch schedule) but are exactly why "authorized" and "money actually in the nodal account" can be separated by real time — reinforcing 4.1.1's message-flow-vs-money-flow point.
 
