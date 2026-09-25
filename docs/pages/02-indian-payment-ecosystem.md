@@ -154,4 +154,41 @@ Part 2.2 introduced the rails at a glance. Here they are again, compared on the 
 
 **MDR and the RuPay/UPI carve-out [REGULATORY — this specific area is actively evolving; verify the current position directly at rbi.org.in before citing]:** RuPay debit cards and UPI transactions have carried a mandatory **zero Merchant Discount Rate (MDR)** since 1 January 2020, under Section 10A of the Payment and Settlement Systems Act, 2007 — a merchant pays nothing to the PA/bank for accepting these specific instruments, which is a significant part of why UPI adoption grew as fast as it did. Visa and Mastercard, as private international networks, are not covered by that carve-out — a PAPG charges (and itself pays upstream) real MDR on Visa/Mastercard transactions, commonly in the 0.4%–0.9% range for debit cards and meaningfully higher for credit cards, entirely separate from the zero-MDR UPI/RuPay-debit flow. **This is a live policy area, not settled history** — proposals to reintroduce a small MDR on larger UPI merchant transactions have been publicly discussed and reported. A PAPG's fee-calculation module (Part 16) should never hardcode "UPI = permanently zero fee" as an architectural assumption — MDR-by-instrument-type belongs in merchant-configurable data that can change when the regulation does, not in application logic.
 
+**Card scheme differences beyond MDR [INDUSTRY — verify current specifics against each network's own published documentation before citing]:** RuPay, Visa, and Mastercard aren't interchangeable "card networks" with only a fee difference between them:
+
+| | **RuPay** | **Visa / Mastercard** |
+|---|---|---|
+| **Ownership** | Built and operated by NPCI — India's own domestic scheme | Privately owned, US-based, operate internationally |
+| **Processing** | Transaction data stays within India's domestic processing infrastructure | Routed through the network's own global processing infrastructure |
+| **UPI interoperability** | A RuPay *credit* card can be linked directly to a UPI app and used for UPI QR payments — a capability specific to RuPay, not available for Visa/Mastercard credit cards in India | Not linkable to UPI in the same native way |
+| **International acceptance** | Growing, but historically more limited outside India | Broad, long-established international acceptance |
+| **Typical government/financial-inclusion role** | Commonly the default card issued under government financial-inclusion schemes (e.g., Jan Dhan accounts) | Not typically the default for those specific schemes |
+
+**A worked IMPS example, end to end:** unlike UPI's app-mediated VPA flow (Part 2.4), IMPS moves money using nothing but an account number and IFSC code — useful for a PAPG to model explicitly since it's the rail most likely to be misunderstood as "basically UPI":
+
+```mermaid
+sequenceDiagram
+    participant Customer
+    participant RemBank as Remitting Bank
+    participant NPCI as NPCI (IMPS Switch)
+    participant BenBank as Beneficiary Bank
+    Customer->>RemBank: Initiate transfer (account number + IFSC + amount)
+    RemBank->>NPCI: Forward transfer request
+    NPCI->>BenBank: Route to beneficiary's bank
+    BenBank-->>NPCI: Credit confirmed
+    NPCI-->>RemBank: Success + reference number
+    RemBank-->>Customer: Success, reference number shown immediately
+```
+
+Every hop above happens in seconds, individually — there is no batch step anywhere in this chain, which is exactly why IMPS (like RTGS) shouldn't be modeled with the same "tolerate a pending state for a while" logic a PAPG correctly uses for NEFT.
+
+**UPI's own product variants [REGULATORY/INDUSTRY — verify current limits directly at npci.org.in before citing, as these have been revised more than once]:** "UPI" isn't one single product either — a PAPG aiming for broad reach may need to account for variants with genuinely different limits and mechanics:
+
+| Variant | Purpose | Typical Limit |
+|---|---|---|
+| **UPI Lite** | An on-device balance for small, low-friction offline-capable payments, without hitting the core UPI switch (and its per-transaction AFA) for every tiny payment | ₹1,000 per transaction; ₹5,000 total balance held on-device |
+| **UPI 123Pay** | UPI access for feature phones without a smartphone/internet connection, via IVR calls, missed-call flow, or sound-based proximity payment | Historically raised from ₹5,000 to ₹10,000 per transaction, with a ₹1 lakh daily ceiling |
+
+A PAPG that only tests against standard smartphone-app UPI risks silently mishandling both of these — a UPI Lite payment, for instance, settles against a pre-funded on-device balance rather than triggering a fresh bank debit per transaction, which has real implications for how a PAPG's reconciliation module (Part 15) should expect that specific payment's trail to look.
+
 ---

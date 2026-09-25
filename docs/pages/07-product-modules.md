@@ -96,6 +96,29 @@ The key point for a PAPG's own architecture: **authentication and authorization 
 
 Both mechanisms share the same core AFA-exemption principle: below a defined per-transaction threshold, only the *first* debit under a mandate needs full customer authentication — every debit after that runs automatically, provided the customer receives a notification ahead of each debit (a pre-debit notification window is itself an RBI requirement, not optional UX polish) and can cancel the mandate at any time. **A PAPG must never treat "recurring" as exempt from the debit-notification and cancellation requirements just because AFA itself is skipped for later debits** — those are two separate compliance obligations, and dropping either one is a real, auditable gap, not a UX shortcut.
 
+**The NACH mandate lifecycle, concretely [INDUSTRY — verify current process/timelines directly against NPCI's own NACH documentation before citing]:** a PAPG's mandate module needs to model this as a real sequence of states, not a single "active/inactive" flag:
+
+```text
+Customer consents to the mandate (amount, frequency, validity period)
+   ↓
+Request forwarded through NPCI to the customer's bank
+   ↓
+Bank verifies and links the mandate to the customer's account,
+issuing a UMRN (Unique Mandate Reference Number) — mandatory on
+every subsequent transaction, amendment, and cancellation referencing
+this mandate
+   ↓
+Recurring debits execute on schedule, each preceded by the
+pre-debit notification described above
+   ↓
+Cancellation: customer requests cancellation (via the merchant/PAPG
+or directly with their bank) — commonly reported as needing at least
+a few working days' lead time before the next scheduled debit to
+take effect reliably
+```
+
+**Why the UMRN matters architecturally:** it's the one identifier that ties every debit, amendment, and eventual cancellation back to the same originating mandate — a PAPG that doesn't persist it as a first-class field on its own mandate/subscription record will struggle to answer "which debits belonged to this specific customer authorization" during a dispute or an audit.
+
 ## 7.6 Refund Management & Reversal Management
 
 - **Purpose:** Handle giving money back, correctly and traceably.
