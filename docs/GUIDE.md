@@ -318,6 +318,11 @@ A PAPG that only tests against standard smartphone-app UPI risks silently mishan
 
 > **The Golden Rule:** The exact moment software stops "just passing data through" and starts **receiving customer funds into an account it controls**, it has crossed from being a Payment Gateway into legally operating as a Payment Aggregator — and needs the license that comes with that. **[REGULATORY]**
 
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>PG ≠ PA.</strong> They get used interchangeably in casual conversation, but one is a technology role (no license required beyond RBI's general security directions) and the other is a licensed financial intermediary that legally holds customer money. Calling a pure-technology PG a "PA" overstates what it's regulated to do; calling a licensed PA a "PG" understates the compliance obligations actually attached to it.</p>
+</div>
+
 In practice, most real companies (including our fictional "OpenPAPG") operate **both** roles together, which is exactly why the umbrella term "PAPG" exists.
 
 ## 3.2 The Nodal / Escrow Account
@@ -377,6 +382,11 @@ On settlement timing specifically: there is no longer a single rigid "T+1 for ev
 - Assuming "chargeback" and "refund" are the same — a refund is initiated by the merchant/PA; a chargeback is forced by the *customer's bank*, often against the merchant's wishes, and usually carries a penalty fee.
 - Treating "Payment Gateway" and "Payment Aggregator" as interchangeable marketing terms — legally and architecturally, they are not (see 3.1).
 
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>Refund ≠ Reversal.</strong> A refund undoes a <em>completed</em> payment — the money genuinely moved, and now some or all of it is moving back. A reversal cancels something that <em>never fully completed</em> in the first place, like voiding a card authorization before it was captured. They look similar to a customer ("I'm not being charged"), but they're structurally different events with different ledger treatment (Part 21) — a reversal that never moved money produces no ledger entry to undo; a refund always does.</p>
+</div>
+
 ---
 
 # PART 4 — The Complete Payment Lifecycle
@@ -421,6 +431,37 @@ Merchant sees the money in their real bank account
   <img src="assets/images/pg_e2e_sequence_and_state_machine.svg" alt="Animated end-to-end payment sequence and state diagram" loading="lazy">
   <p class="diagram-caption">The same chain as an animated sequence flow, paired with the state machine from Part 5.</p>
 </div>
+
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>Message flow and money flow are not the same thing.</strong> The chain above shows requests and responses — data moving between systems. The actual money doesn't move on the same schedule, or always along the exact same path. A "success" message can arrive in under a second; the money it describes might not actually settle into the merchant's bank account for a full business day (Part 3.2). Treating "the message says success" as interchangeable with "the money has arrived" is one of the most common design mistakes in this domain — see 4.1.1 below.</p>
+</div>
+
+### 4.1.1 Message Flow vs. Money Flow
+
+Every diagram in this guide showing arrows between boxes — including the chain above — is a **message flow** diagram: it shows requests, responses, and notifications. It is *not* automatically also a diagram of when or how money physically moves. These are two separate things a PAPG has to track separately.
+
+| | **Message Flow** | **Money Flow** |
+|---|---|---|
+| **What it shows** | API calls, responses, webhooks, status updates | Which account debits, which account credits, and when |
+| **Speed** | Often sub-second to a few seconds | Ranges from "held, not moved" (a card authorization) to "next business day" (settlement) |
+| **Where it's recorded** | `payment_events` (Part 21.3) — an audit trail of what was *communicated* | `ledger_entries` (Part 21.3) — a record of what *actually moved* |
+| **Can they disagree?** | Yes — this is exactly Part 8's scenario 7 ("customer debited, transaction still pending"): the message flow says nothing happened, but the money flow already moved | — |
+
+```mermaid
+flowchart LR
+    subgraph MSG["Message Flow (fast, request/response)"]
+        direction LR
+        C1[Customer] --> M1[Merchant] --> PG1[PG/PA] --> N1[Network] --> I1[Issuer] -.response.-> PG1 -.webhook.-> M1
+    end
+    subgraph MONEY["Money Flow (slower, on its own schedule)"]
+        direction LR
+        CustAcct[Customer's Account] -->|debit| Nodal[Nodal/Escrow Account] -->|T+1 settlement| MerchAcct[Merchant's Account]
+    end
+    MSG -.does not imply.-> MONEY
+```
+
+**Why this distinction matters architecturally:** a system that only tracks message flow (API responses, webhook delivery) has no way to independently catch the scenario where the money moved but the message didn't arrive, or the message said success but the money never actually settled. That independent check is reconciliation's entire job (Part 15) — reconciliation exists *specifically because* message flow and money flow can drift apart, and something has to compare them against each other rather than trusting either one alone.
 
 ## 4.2 Step-by-Step, Explained
 
@@ -480,6 +521,11 @@ For each of the following, this guide answers: **what happened → why → what 
 - **What/why:** No response arrived within the expected time window at all.
 - **System should:** Treat as `PENDING`, not `FAILED` — a timeout means "unknown," not "no."
 - **QA verifies:** The system does **not** silently mark a timed-out payment as failed and let the merchant re-charge the customer, risking a double debit.
+
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>A timeout does not automatically mean the payment failed.</strong> It means the PAPG stopped waiting for an answer — the bank may still be processing it, and the money may still move seconds or minutes later. Marking a timeout as `FAILED` and letting the merchant charge the customer again, on the assumption "it definitely didn't work," is exactly how a genuine double-debit happens in production. Treat a timeout the same way you'd treat "I don't know yet," because that's what it actually is.</p>
+</div>
 
 ### Customer Debited but Merchant Not Updated
 - **What happened:** The bank successfully debited the customer, but the confirmation message back to the PAPG was lost (network drop, server crash, webhook delivery failure).
@@ -603,6 +649,27 @@ Every ❌ in this table is a scenario your automated tests should explicitly try
 
 **[TECHNICAL]** The standard way to implement this is an **idempotency key**: a unique value the client generates and sends with the request. The server stores "I've already processed this exact key" and, on a repeat, returns the original stored result instead of processing it again.
 
+**The exact scenario this exists to prevent, shown end to end:**
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant API as Payment API
+    participant DB as Database
+
+    Client->>API: POST /payments (Idempotency-Key: abc123)
+    API->>DB: Create payment record
+    DB-->>API: Created
+    API-->>Client: 201 Created (but the response is lost in transit)
+    Note over Client,API: Network drops. Client never receives the response<br/>and has no idea whether the payment actually happened.
+    Client->>API: POST /payments (same Idempotency-Key: abc123) — retry
+    API->>DB: Look up key "abc123" first, before creating anything
+    DB-->>API: Already processed — here's the original result
+    API-->>Client: 201 Created (the SAME payment, not a new one)
+```
+
+The client did the only safe thing it could do — retry, since it genuinely couldn't tell whether the first attempt succeeded. The server did the only safe thing *it* could do — check the idempotency key **before** touching the database again, not after. Get that ordering backwards (create first, check for duplicates as an afterthought) and the exact race this diagram exists to prevent becomes possible again under load, even though the code "has idempotency" in some form.
+
 **Race conditions** happen when two things try to update the same transaction's state at almost the same instant — for example, a webhook saying "SUCCESS" arrives at the same moment a scheduled timeout job is about to mark the same transaction "FAILED." Without protection, both could partially apply, corrupting the state.
 
 **[DESIGN CHOICE]** Common solutions: database-level row locking during a state transition, or a distributed lock (often built on Redis) that ensures only one process can update a given transaction's state at a time.
@@ -720,7 +787,55 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
   - **Wallets:** Integration with each supported wallet provider's own API.
 - **QA scenarios:** Each method's specific failure modes are tested independently (wrong UPI PIN vs. expired card vs. wallet insufficient balance are different code paths with different correct behaviors).
 
-**3D Secure, concretely [REGULATORY/TECHNICAL — verify the current mandate text at rbi.org.in and the current EMVCo spec version at emvco.com before citing]:** RBI has required a second authentication factor beyond just the card number for card-not-present transactions since well before "3D Secure" became the industry's common name for it — this is RBI's own **Additional Factor of Authentication (AFA)** requirement, which the global EMV 3-D Secure protocol happens to satisfy. The actual message flow, once a card number is entered:
+**The full card lifecycle, before drilling into any one stage:** a card payment is five distinct stages, each owned by a different party, not one undifferentiated "card payment" step:
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    participant Merchant
+    participant PG as PG / PA
+    participant Acquirer
+    participant Network as Card Network
+    participant Issuer
+
+    rect rgba(11, 102, 194, 0.06)
+    note right of Customer: AUTHENTICATION
+    Customer->>Merchant: Enters card details
+    Merchant->>PG: Forwards for authentication (3DS - see below)
+    PG->>Issuer: Authentication request
+    Issuer-->>PG: Authenticated ✓
+    end
+    rect rgba(217, 119, 6, 0.06)
+    note right of Customer: AUTHORIZATION
+    PG->>Acquirer: Authorization request
+    Acquirer->>Network: Route to network
+    Network->>Issuer: Route to issuer
+    Issuer-->>Network: Approved, funds held
+    Network-->>Acquirer: Approved
+    Acquirer-->>PG: AUTHORIZED
+    end
+    rect rgba(5, 150, 105, 0.06)
+    note right of Customer: CAPTURE
+    Merchant->>PG: Capture (e.g., on order shipment)
+    PG->>Acquirer: Capture request
+    Acquirer-->>PG: Captured — funds now move, not just held
+    end
+    rect rgba(124, 58, 237, 0.06)
+    note right of Customer: CLEARING
+    Acquirer->>Network: Clearing file (batched with other transactions)
+    Network->>Issuer: Clearing file
+    end
+    rect rgba(220, 38, 38, 0.06)
+    note right of Customer: SETTLEMENT
+    Issuer->>Network: Interbank settlement
+    Network->>Acquirer: Interbank settlement
+    Acquirer->>PG: Funds reach the nodal account (Part 3.2)
+    end
+```
+
+**Why five stages, not one:** each stage can fail independently, with a different correct system response. Authentication failing (wrong OTP) is not the same bug class as authorization failing (issuer declines) — Part 4.3's "Card Authentication Succeeds, Authorization Fails" scenario exists specifically because collapsing these into one step makes that entire failure class invisible. Capture failing after a successful authorization means held funds that were never actually taken — a real customer-facing problem if forgotten (Part 25.4). Clearing and settlement are typically invisible to the PAPG's own application logic (they happen between the acquirer, network, and issuer on their own batch schedule) but are exactly why "authorized" and "money actually in the nodal account" can be separated by real time — reinforcing 4.1.1's message-flow-vs-money-flow point.
+
+**3D Secure, concretely [REGULATORY/TECHNICAL — verify the current mandate text at rbi.org.in and the current EMVCo spec version at emvco.com before citing]:** RBI has required a second authentication factor beyond just the card number for card-not-present transactions since well before "3D Secure" became the industry's common name for it — this is RBI's own **Additional Factor of Authentication (AFA)** requirement, which the global EMV 3-D Secure protocol happens to satisfy. This is a closer look specifically at the **AUTHENTICATION** stage above — the actual message flow, once a card number is entered:
 
 ```mermaid
 sequenceDiagram
@@ -745,7 +860,12 @@ sequenceDiagram
     TDS->>Merchant: Proceed to authorization
 ```
 
-The key point for a PAPG's own architecture: **authentication and authorization are two separate steps, handled by two separate parties.** The issuer's ACS only confirms "this really is the cardholder" — it says nothing about whether the issuer will actually approve the money movement. A successful 3DS challenge does not guarantee a successful authorization. A PAPG's state machine (Part 5) needs a distinct `AUTHENTICATION_PENDING` state ahead of `AUTHORIZATION_PENDING`, not one combined "verifying" state — otherwise it becomes impossible to write a QA scenario that separates "3DS passed, authorization declined" from "3DS itself failed," even though those are two completely different failure modes with different customer-facing messages.
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>Authentication ≠ Authorization.</strong> They are two separate steps, handled by two separate parties. The issuer's ACS only confirms "this really is the cardholder" — it says nothing about whether the issuer will actually approve the money movement. A successful 3DS challenge does not guarantee a successful authorization.</p>
+</div>
+
+The key point for a PAPG's own architecture: authentication and authorization being separate is why the state machine (Part 5) needs a distinct `AUTHENTICATION_PENDING` state ahead of `AUTHORIZATION_PENDING`, not one combined "verifying" state — otherwise it becomes impossible to write a QA scenario that separates "3DS passed, authorization declined" from "3DS itself failed," even though those are two completely different failure modes with different customer-facing messages.
 
 **Recurring payments: NACH vs. UPI AutoPay [REGULATORY — verify current thresholds at rbi.org.in before citing, as this framework has been actively updated]:** a PAPG supporting subscriptions/EMIs/SIPs needs to model two genuinely different mandate mechanisms, both governed by RBI's e-mandate framework for recurring payments:
 
@@ -789,6 +909,29 @@ take effect reliably
 - **DB entities:** `refunds`, linked to the original `payments` record — never edits the original record.
 - **QA scenarios:** Two partial refunds that together equal the full amount are both processed correctly and the transaction is then marked fully refunded, not left ambiguous.
 
+```mermaid
+sequenceDiagram
+    actor Merchant
+    participant PA as PA/PG
+    participant Ledger
+    participant Network as Acquirer/Network
+    actor Customer
+
+    Merchant->>PA: POST /payments/{id}/refund (Part 18.3)
+    PA->>PA: Validate — does this exceed the remaining refundable amount?
+    alt Valid
+        PA->>Ledger: Record refund entry (never edits the original payment)
+        PA->>Network: Initiate refund to the original payment method
+        Network-->>Customer: Funds returned
+        PA-->>Merchant: Webhook: payment.refunded
+        Note over PA: Reconciliation (Part 15) later confirms<br/>the network's own records agree
+    else Invalid (exceeds remaining amount)
+        PA-->>Merchant: 422 REFUND_EXCEEDS_REMAINING_AMOUNT
+    end
+```
+
+**Why the refund always returns to the *original* payment method, not a generic bank transfer:** this isn't just a UX convention — many networks and RBI's own consumer-protection expectations treat "refund to source" as the default, safest path, since it doesn't require separately re-verifying a totally different destination account belongs to the same customer.
+
 ## 7.7 Webhook Management
 
 - **Purpose:** Reliably notify merchants of transaction events asynchronously.
@@ -796,6 +939,23 @@ take effect reliably
 - **Security:** Use a shared secret (HMAC signature) so merchants can reject forged webhook calls.
 - **QA scenarios:** A merchant's endpoint returning `500` triggers retries on a backoff schedule, not an immediate abandon; after retries are exhausted, the event is still queryable via API so nothing is permanently lost.
 - **Failure scenarios:** Merchant endpoint down for hours — the retry schedule and eventual dead-letter handling (Part 9) must not silently drop the notification.
+
+```mermaid
+flowchart TD
+    A[Payment event occurs] --> B[PA/PG sends signed webhook]
+    B --> C{Merchant endpoint responds 2xx?}
+    C -->|Yes| D[Delivered ✓]
+    C -->|No / timeout| E[Retry after backoff]
+    E --> C
+    E -.after N attempts.-> F[Dead-letter queue]
+    F --> G[Still queryable via API — Part 18]
+    F --> H[Ops alerted: retry queue depth, Part 13.2]
+```
+
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>Successful webhook delivery is not the same thing as financial truth.</strong> A webhook confirms "the merchant's server acknowledged receiving this message" — it says nothing about whether the underlying bank/network record actually agrees. A webhook can be delivered flawlessly for a payment that later turns out to be a duplicate, or fail to deliver at all for a payment that genuinely succeeded. <strong>Reconciliation (Part 15) is the only process that actually checks against the bank's own record</strong> — a merchant integration that treats "I got the webhook" as the final word, with no reconciliation behind it, has no independent way to ever catch scenario 7 from Part 8 (customer debited, merchant never notified).</p>
+</div>
 
 ## 7.8 Settlement
 
@@ -1357,6 +1517,23 @@ Every mismatch category above should have an automated detection rule and a defi
 | **Settlement Reports** | Statements showing merchants exactly what was settled and why (gross amount, fees deducted, refunds netted out). |
 | **Settlement Failures** | Covered in Part 8, scenario 13. |
 
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>Payment success ≠ settlement success.</strong> A `payment.success` webhook (Part 7.4) means the customer's money has been authorized and captured — it does not mean the merchant has been paid yet. Settlement is a separate, later, batch process (below) that can itself fail (Part 8, scenario 13) even after the underlying payment succeeded perfectly. A merchant dashboard that shows "success" for both events without distinguishing them hides a real operational question: has the money actually reached my bank account, or just been collected from the customer?</p>
+</div>
+
+```mermaid
+flowchart LR
+    A[Successful transactions<br/>in the settlement window] --> B[Aggregate by merchant]
+    B --> C[Calculate MDR/fees<br/>Part 16.1]
+    C --> D[Net out refunds<br/>processed in-window]
+    D --> E[Apply any rolling reserve]
+    E --> F[Net settlement amount]
+    F --> G[Settlement file/instruction<br/>to the bank]
+    G --> H[Merchant's bank account]
+    F --> I[Settlement report<br/>Part 19.1]
+```
+
 ## 16.2 A Simple Numerical Example [ILLUSTRATIVE]
 
 A merchant processes three transactions in one settlement cycle:
@@ -1670,6 +1847,11 @@ Phases 1–5 build the absolute non-negotiable core: without merchant management
 
 A normal app can often get away with directly updating a "balance" field. A financial system cannot — if a bug corrupts that single balance field, there's no way to reconstruct how it got that way. This is why real financial systems use a **ledger**: an append-only, permanent history of every individual movement, from which the current balance is always *derived*, never directly stored as the source of truth.
 
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>The transaction database is not the same thing as the financial ledger.</strong> The <code>payments</code> table (21.3 below) records the current <em>status</em> of each payment attempt — useful for "what's the state of this order right now." The <code>ledger_entries</code> table records every individual money movement, immutably, forever — useful for "prove exactly where every rupee went." A payment's status field can be corrected by a bug fix; a ledger entry, once written, never is (21.2's Immutable Records row) — a correction is always a new, offsetting entry. Treating a payment's <code>status</code> column as financial proof of anything is the mistake this distinction exists to prevent.</p>
+</div>
+
 ## 21.2 Double-Entry Ledger Concepts
 
 | Concept | Meaning |
@@ -1739,6 +1921,59 @@ settlements
 - `amount_paise` is an integer everywhere — no floating-point currency values, anywhere, ever (Part 1.6).
 - `payment_events` is the audit trail for the state machine in Part 5 — every transition, not just the current status, is recorded.
 - `ledger_entries` is intentionally append-only at the application level — this is what makes the ledger trustworthy for both reconciliation and regulatory audit.
+
+**The same schema, as relationships [ILLUSTRATIVE — a deliberately minimal core; a production system adds `webhook_events`, `disputes`, `fees`, `risk_assessments`, and `audit_logs` following the exact same FK pattern shown here]:**
+
+```mermaid
+erDiagram
+    MERCHANTS ||--o{ PAYMENTS : "receives"
+    PAYMENTS ||--o{ PAYMENT_EVENTS : "has history"
+    PAYMENTS ||--o{ LEDGER_ENTRIES : "generates"
+    PAYMENTS ||--o{ REFUNDS : "may have"
+    MERCHANTS ||--o{ SETTLEMENTS : "is paid via"
+
+    MERCHANTS {
+        uuid id PK
+        string name
+        string status
+    }
+    PAYMENTS {
+        uuid id PK
+        string order_id
+        uuid merchant_id FK
+        bigint amount_paise
+        string status
+        string idempotency_key UK
+    }
+    PAYMENT_EVENTS {
+        uuid id PK
+        uuid payment_id FK
+        string from_status
+        string to_status
+        datetime occurred_at
+    }
+    LEDGER_ENTRIES {
+        uuid id PK
+        uuid payment_id FK
+        string account
+        string entry_type
+        bigint amount_paise
+    }
+    REFUNDS {
+        uuid id PK
+        uuid payment_id FK
+        bigint amount_paise
+        string status
+    }
+    SETTLEMENTS {
+        uuid id PK
+        uuid merchant_id FK
+        bigint net_amount_paise
+        string status
+    }
+```
+
+Every foreign key above points *up* toward `payments` or `merchants` — nothing in this schema allows editing `payments` or `merchants` retroactively based on a later `ledger_entries` or `payment_events` row; new facts add new rows, they never rewrite old ones. That one-directional, append-only shape is what makes the whole schema auditable.
 
 ---
 
@@ -1847,6 +2082,43 @@ A very small team building an early prototype will naturally have one person wea
 - **Event Bus:** Decouples services — the Payment Service doesn't need to know who's listening for its events, it just publishes them (Part 9.6).
 - **Settlement / Reconciliation / Reporting Services:** Consume events asynchronously to do their respective jobs without slowing down the real-time payment path.
 - **Databases/Cache/Storage:** The persistence layer underneath everything (Part 9.4, 9.5).
+
+## 24.1 The Whole Guide, as One Map
+
+Every part of this guide is really a close-up of one piece of the diagram below. If you've read the whole thing, this is the picture all of it was zooming into — the same map Part 1.4 promised at the very start, now with every layer filled in.
+
+```mermaid
+flowchart TD
+    Customer([Customer]) --> Merchant[Merchant App/Site]
+    Merchant --> Frontend["Frontend: SDK / Hosted Checkout<br/>(Part 19)"]
+    Frontend --> Gateway["API Gateway<br/>(Part 9.3)"]
+    Gateway --> Orchestration["Payment Orchestration<br/>(Part 5, Part 7.4)"]
+    Orchestration --> Risk["Risk / Fraud Engine<br/>(Part 7.11)"]
+    Risk -->|APPROVE| Methods
+    Risk -->|BLOCK| Blocked([Payment blocked — Part 7.11])
+
+    subgraph Methods["Payment Method (Part 7.5, Part 2.6)"]
+        direction LR
+        UPI[UPI] 
+        Cards[Cards]
+        NB[Net Banking]
+        IMPS[IMPS]
+        NEFT[NEFT]
+        RTGS[RTGS]
+    end
+
+    Methods --> External["External Payment Ecosystem<br/>NPCI / Card Networks / Banks<br/>(Part 2)"]
+    External --> Processing["Transaction Processing<br/>State Machine (Part 5)"]
+    Processing --> Ledger["Ledger<br/>(Part 21)"]
+    Ledger --> RRD["Refund / Reversal / Dispute<br/>(Part 7.6, 7.12)"]
+    Ledger --> Settlement["Settlement<br/>(Part 16)"]
+    Settlement --> Reconciliation["Reconciliation<br/>(Part 15)"]
+    Reconciliation --> Reporting["Merchant Reporting<br/>(Part 7.13, 19)"]
+    Processing -.webhook.-> Merchant
+    Ledger --> Monitoring["Monitoring / Audit / Compliance<br/>(Part 12, 13, 30)"]
+```
+
+**How to use this map:** if you're not sure which part of the guide explains something you're building, find it on this diagram first — every box names the Part that covers it in depth. This is deliberately the *last* diagram in the guide's architecture section, not the first, because it only actually makes sense once every piece it references has already been explained on its own.
 
 ---
 

@@ -70,7 +70,55 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
   - **Wallets:** Integration with each supported wallet provider's own API.
 - **QA scenarios:** Each method's specific failure modes are tested independently (wrong UPI PIN vs. expired card vs. wallet insufficient balance are different code paths with different correct behaviors).
 
-**3D Secure, concretely [REGULATORY/TECHNICAL — verify the current mandate text at rbi.org.in and the current EMVCo spec version at emvco.com before citing]:** RBI has required a second authentication factor beyond just the card number for card-not-present transactions since well before "3D Secure" became the industry's common name for it — this is RBI's own **Additional Factor of Authentication (AFA)** requirement, which the global EMV 3-D Secure protocol happens to satisfy. The actual message flow, once a card number is entered:
+**The full card lifecycle, before drilling into any one stage:** a card payment is five distinct stages, each owned by a different party, not one undifferentiated "card payment" step:
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    participant Merchant
+    participant PG as PG / PA
+    participant Acquirer
+    participant Network as Card Network
+    participant Issuer
+
+    rect rgba(11, 102, 194, 0.06)
+    note right of Customer: AUTHENTICATION
+    Customer->>Merchant: Enters card details
+    Merchant->>PG: Forwards for authentication (3DS - see below)
+    PG->>Issuer: Authentication request
+    Issuer-->>PG: Authenticated ✓
+    end
+    rect rgba(217, 119, 6, 0.06)
+    note right of Customer: AUTHORIZATION
+    PG->>Acquirer: Authorization request
+    Acquirer->>Network: Route to network
+    Network->>Issuer: Route to issuer
+    Issuer-->>Network: Approved, funds held
+    Network-->>Acquirer: Approved
+    Acquirer-->>PG: AUTHORIZED
+    end
+    rect rgba(5, 150, 105, 0.06)
+    note right of Customer: CAPTURE
+    Merchant->>PG: Capture (e.g., on order shipment)
+    PG->>Acquirer: Capture request
+    Acquirer-->>PG: Captured — funds now move, not just held
+    end
+    rect rgba(124, 58, 237, 0.06)
+    note right of Customer: CLEARING
+    Acquirer->>Network: Clearing file (batched with other transactions)
+    Network->>Issuer: Clearing file
+    end
+    rect rgba(220, 38, 38, 0.06)
+    note right of Customer: SETTLEMENT
+    Issuer->>Network: Interbank settlement
+    Network->>Acquirer: Interbank settlement
+    Acquirer->>PG: Funds reach the nodal account (Part 3.2)
+    end
+```
+
+**Why five stages, not one:** each stage can fail independently, with a different correct system response. Authentication failing (wrong OTP) is not the same bug class as authorization failing (issuer declines) — Part 4.3's "Card Authentication Succeeds, Authorization Fails" scenario exists specifically because collapsing these into one step makes that entire failure class invisible. Capture failing after a successful authorization means held funds that were never actually taken — a real customer-facing problem if forgotten (Part 25.4). Clearing and settlement are typically invisible to the PAPG's own application logic (they happen between the acquirer, network, and issuer on their own batch schedule) but are exactly why "authorized" and "money actually in the nodal account" can be separated by real time — reinforcing 4.1.1's message-flow-vs-money-flow point.
+
+**3D Secure, concretely [REGULATORY/TECHNICAL — verify the current mandate text at rbi.org.in and the current EMVCo spec version at emvco.com before citing]:** RBI has required a second authentication factor beyond just the card number for card-not-present transactions since well before "3D Secure" became the industry's common name for it — this is RBI's own **Additional Factor of Authentication (AFA)** requirement, which the global EMV 3-D Secure protocol happens to satisfy. This is a closer look specifically at the **AUTHENTICATION** stage above — the actual message flow, once a card number is entered:
 
 ```mermaid
 sequenceDiagram
@@ -95,7 +143,12 @@ sequenceDiagram
     TDS->>Merchant: Proceed to authorization
 ```
 
-The key point for a PAPG's own architecture: **authentication and authorization are two separate steps, handled by two separate parties.** The issuer's ACS only confirms "this really is the cardholder" — it says nothing about whether the issuer will actually approve the money movement. A successful 3DS challenge does not guarantee a successful authorization. A PAPG's state machine (Part 5) needs a distinct `AUTHENTICATION_PENDING` state ahead of `AUTHORIZATION_PENDING`, not one combined "verifying" state — otherwise it becomes impossible to write a QA scenario that separates "3DS passed, authorization declined" from "3DS itself failed," even though those are two completely different failure modes with different customer-facing messages.
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>Authentication ≠ Authorization.</strong> They are two separate steps, handled by two separate parties. The issuer's ACS only confirms "this really is the cardholder" — it says nothing about whether the issuer will actually approve the money movement. A successful 3DS challenge does not guarantee a successful authorization.</p>
+</div>
+
+The key point for a PAPG's own architecture: authentication and authorization being separate is why the state machine (Part 5) needs a distinct `AUTHENTICATION_PENDING` state ahead of `AUTHORIZATION_PENDING`, not one combined "verifying" state — otherwise it becomes impossible to write a QA scenario that separates "3DS passed, authorization declined" from "3DS itself failed," even though those are two completely different failure modes with different customer-facing messages.
 
 **Recurring payments: NACH vs. UPI AutoPay [REGULATORY — verify current thresholds at rbi.org.in before citing, as this framework has been actively updated]:** a PAPG supporting subscriptions/EMIs/SIPs needs to model two genuinely different mandate mechanisms, both governed by RBI's e-mandate framework for recurring payments:
 
@@ -139,6 +192,29 @@ take effect reliably
 - **DB entities:** `refunds`, linked to the original `payments` record — never edits the original record.
 - **QA scenarios:** Two partial refunds that together equal the full amount are both processed correctly and the transaction is then marked fully refunded, not left ambiguous.
 
+```mermaid
+sequenceDiagram
+    actor Merchant
+    participant PA as PA/PG
+    participant Ledger
+    participant Network as Acquirer/Network
+    actor Customer
+
+    Merchant->>PA: POST /payments/{id}/refund (Part 18.3)
+    PA->>PA: Validate — does this exceed the remaining refundable amount?
+    alt Valid
+        PA->>Ledger: Record refund entry (never edits the original payment)
+        PA->>Network: Initiate refund to the original payment method
+        Network-->>Customer: Funds returned
+        PA-->>Merchant: Webhook: payment.refunded
+        Note over PA: Reconciliation (Part 15) later confirms<br/>the network's own records agree
+    else Invalid (exceeds remaining amount)
+        PA-->>Merchant: 422 REFUND_EXCEEDS_REMAINING_AMOUNT
+    end
+```
+
+**Why the refund always returns to the *original* payment method, not a generic bank transfer:** this isn't just a UX convention — many networks and RBI's own consumer-protection expectations treat "refund to source" as the default, safest path, since it doesn't require separately re-verifying a totally different destination account belongs to the same customer.
+
 ## 7.7 Webhook Management
 
 - **Purpose:** Reliably notify merchants of transaction events asynchronously.
@@ -146,6 +222,23 @@ take effect reliably
 - **Security:** Use a shared secret (HMAC signature) so merchants can reject forged webhook calls.
 - **QA scenarios:** A merchant's endpoint returning `500` triggers retries on a backoff schedule, not an immediate abandon; after retries are exhausted, the event is still queryable via API so nothing is permanently lost.
 - **Failure scenarios:** Merchant endpoint down for hours — the retry schedule and eventual dead-letter handling (Part 9) must not silently drop the notification.
+
+```mermaid
+flowchart TD
+    A[Payment event occurs] --> B[PA/PG sends signed webhook]
+    B --> C{Merchant endpoint responds 2xx?}
+    C -->|Yes| D[Delivered ✓]
+    C -->|No / timeout| E[Retry after backoff]
+    E --> C
+    E -.after N attempts.-> F[Dead-letter queue]
+    F --> G[Still queryable via API — Part 18]
+    F --> H[Ops alerted: retry queue depth, Part 13.2]
+```
+
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>Successful webhook delivery is not the same thing as financial truth.</strong> A webhook confirms "the merchant's server acknowledged receiving this message" — it says nothing about whether the underlying bank/network record actually agrees. A webhook can be delivered flawlessly for a payment that later turns out to be a duplicate, or fail to deliver at all for a payment that genuinely succeeded. <strong>Reconciliation (Part 15) is the only process that actually checks against the bank's own record</strong> — a merchant integration that treats "I got the webhook" as the final word, with no reconciliation behind it, has no independent way to ever catch scenario 7 from Part 8 (customer debited, merchant never notified).</p>
+</div>
 
 ## 7.8 Settlement
 

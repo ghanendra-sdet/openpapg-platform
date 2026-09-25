@@ -13,6 +13,11 @@
 
 > **The Golden Rule:** The exact moment software stops "just passing data through" and starts **receiving customer funds into an account it controls**, it has crossed from being a Payment Gateway into legally operating as a Payment Aggregator — and needs the license that comes with that. **[REGULATORY]**
 
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>PG ≠ PA.</strong> They get used interchangeably in casual conversation, but one is a technology role (no license required beyond RBI's general security directions) and the other is a licensed financial intermediary that legally holds customer money. Calling a pure-technology PG a "PA" overstates what it's regulated to do; calling a licensed PA a "PG" understates the compliance obligations actually attached to it.</p>
+</div>
+
 In practice, most real companies (including our fictional "OpenPAPG") operate **both** roles together, which is exactly why the umbrella term "PAPG" exists.
 
 ## 3.2 The Nodal / Escrow Account
@@ -71,5 +76,10 @@ On settlement timing specifically: there is no longer a single rigid "T+1 for ev
 - Calling a refund a "reversal" (or vice versa) — a refund undoes *completed* money movement; a reversal cancels something that never fully completed.
 - Assuming "chargeback" and "refund" are the same — a refund is initiated by the merchant/PA; a chargeback is forced by the *customer's bank*, often against the merchant's wishes, and usually carries a penalty fee.
 - Treating "Payment Gateway" and "Payment Aggregator" as interchangeable marketing terms — legally and architecturally, they are not (see 3.1).
+
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>Refund ≠ Reversal.</strong> A refund undoes a <em>completed</em> payment — the money genuinely moved, and now some or all of it is moving back. A reversal cancels something that <em>never fully completed</em> in the first place, like voiding a card authorization before it was captured. They look similar to a customer ("I'm not being charged"), but they're structurally different events with different ledger treatment (Part 21) — a reversal that never moved money produces no ledger entry to undo; a refund always does.</p>
+</div>
 
 ---

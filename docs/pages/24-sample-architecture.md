@@ -61,4 +61,41 @@
 - **Settlement / Reconciliation / Reporting Services:** Consume events asynchronously to do their respective jobs without slowing down the real-time payment path.
 - **Databases/Cache/Storage:** The persistence layer underneath everything (Part 9.4, 9.5).
 
+## 24.1 The Whole Guide, as One Map
+
+Every part of this guide is really a close-up of one piece of the diagram below. If you've read the whole thing, this is the picture all of it was zooming into — the same map Part 1.4 promised at the very start, now with every layer filled in.
+
+```mermaid
+flowchart TD
+    Customer([Customer]) --> Merchant[Merchant App/Site]
+    Merchant --> Frontend["Frontend: SDK / Hosted Checkout<br/>(Part 19)"]
+    Frontend --> Gateway["API Gateway<br/>(Part 9.3)"]
+    Gateway --> Orchestration["Payment Orchestration<br/>(Part 5, Part 7.4)"]
+    Orchestration --> Risk["Risk / Fraud Engine<br/>(Part 7.11)"]
+    Risk -->|APPROVE| Methods
+    Risk -->|BLOCK| Blocked([Payment blocked — Part 7.11])
+
+    subgraph Methods["Payment Method (Part 7.5, Part 2.6)"]
+        direction LR
+        UPI[UPI] 
+        Cards[Cards]
+        NB[Net Banking]
+        IMPS[IMPS]
+        NEFT[NEFT]
+        RTGS[RTGS]
+    end
+
+    Methods --> External["External Payment Ecosystem<br/>NPCI / Card Networks / Banks<br/>(Part 2)"]
+    External --> Processing["Transaction Processing<br/>State Machine (Part 5)"]
+    Processing --> Ledger["Ledger<br/>(Part 21)"]
+    Ledger --> RRD["Refund / Reversal / Dispute<br/>(Part 7.6, 7.12)"]
+    Ledger --> Settlement["Settlement<br/>(Part 16)"]
+    Settlement --> Reconciliation["Reconciliation<br/>(Part 15)"]
+    Reconciliation --> Reporting["Merchant Reporting<br/>(Part 7.13, 19)"]
+    Processing -.webhook.-> Merchant
+    Ledger --> Monitoring["Monitoring / Audit / Compliance<br/>(Part 12, 13, 30)"]
+```
+
+**How to use this map:** if you're not sure which part of the guide explains something you're building, find it on this diagram first — every box names the Part that covers it in depth. This is deliberately the *last* diagram in the guide's architecture section, not the first, because it only actually makes sense once every piece it references has already been explained on its own.
+
 ---

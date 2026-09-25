@@ -210,6 +210,112 @@
       display: table;
       width: 100%;
     }
+
+    /* Auto-badges for [REGULATORY] / [INDUSTRY] / [TECHNICAL] / [ILLUSTRATIVE] /
+       [DESIGN CHOICE] labels - applied by JS below, no markdown content changed. */
+    .tag-badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 0.1rem 0.5rem;
+      border-radius: 999px;
+      white-space: nowrap;
+      vertical-align: 0.05em;
+    }
+    .tag-regulatory { background: rgba(220, 38, 38, 0.12); color: #dc2626; border: 1px solid rgba(220, 38, 38, 0.35); }
+    .tag-industry    { background: rgba(11, 102, 194, 0.12); color: var(--accent); border: 1px solid rgba(11, 102, 194, 0.35); }
+    .tag-technical   { background: rgba(107, 114, 128, 0.15); color: var(--text-muted); border: 1px solid var(--border); }
+    .tag-illustrative{ background: rgba(217, 119, 6, 0.12); color: #d97706; border: 1px solid rgba(217, 119, 6, 0.35); }
+    .tag-design      { background: rgba(5, 150, 105, 0.12); color: #059669; border: 1px solid rgba(5, 150, 105, 0.35); }
+
+    /* Callout boxes - used for "Common Misconception" and similar boxes.
+       Written directly as HTML in the markdown; styled here. */
+    .callout {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      background: var(--bg-alt);
+      border-radius: 8px;
+      padding: 0.9rem 1.1rem;
+      margin: 1.3rem 0;
+    }
+    .callout-title {
+      font-weight: 700;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 0.4rem;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .callout p:last-child { margin-bottom: 0; }
+    .callout-misconception { border-left-color: #d97706; }
+    .callout-misconception .callout-title { color: #d97706; }
+    .callout-regulatory { border-left-color: #dc2626; }
+    .callout-regulatory .callout-title { color: #dc2626; }
+    .callout-security { border-left-color: #7c3aed; }
+    .callout-security .callout-title { color: #7c3aed; }
+    .callout-qa { border-left-color: #059669; }
+    .callout-qa .callout-title { color: #059669; }
+
+    /* Collapsible <details> sections used for "Technical Details" / "API Details" */
+    .markdown-section details {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.6rem 1rem;
+      margin: 1rem 0;
+      background: var(--bg-alt);
+    }
+    .markdown-section details[open] { padding-bottom: 0.9rem; }
+    .markdown-section summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--accent);
+      padding: 0.3rem 0;
+      list-style: none;
+    }
+    .markdown-section summary::-webkit-details-marker { display: none; }
+    .markdown-section summary::before {
+      content: '▶';
+      display: inline-block;
+      margin-right: 0.5rem;
+      font-size: 0.7rem;
+      transition: transform 0.15s ease;
+    }
+    .markdown-section details[open] summary::before { transform: rotate(90deg); }
+    .markdown-section details > *:not(summary):first-of-type { margin-top: 0.8rem; }
+
+    /* Mermaid diagrams: prevent horizontal page overflow on narrow screens by
+       making the diagram itself scrollable rather than clipping or breaking layout. */
+    .mermaid {
+      overflow-x: auto;
+      display: block;
+    }
+    .mermaid svg {
+      max-width: 100%;
+    }
+    @media (max-width: 600px) {
+      .mermaid svg { min-width: 480px; } /* legible at the cost of a horizontal scroll, not squashed text */
+    }
+
+    /* Small caption-style legend line under a diagram, when one is provided */
+    .diagram-legend {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-top: 0.5rem;
+      padding-top: 0.5rem;
+      border-top: 1px dashed var(--border);
+    }
+
+    /* Respect the OS-level reduced-motion preference for anything this page
+       itself animates. Note: the embedded animated SVGs (.diagram-block img)
+       are separate documents loaded via <img src>, so this page's CSS cannot
+       reach into their internal animation - see the guide's own "Remaining
+       Visual Gaps" note for why that specific case isn't covered here. */
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; }
+    }
   </style>
 </head>
 <body>
@@ -296,6 +402,41 @@
       if (article) article.appendChild(nav);
     }
 
+    // Turns the guide's existing **[REGULATORY]** / **[INDUSTRY]** / etc. text
+    // labels into small colored badges, guide-wide, without touching a single
+    // line of the underlying markdown. Matches the exact label prefixes the
+    // guide actually uses (checked against the current content) and leaves
+    // everything after the label - the citation/hedge text - fully visible,
+    // still bold, right after the badge.
+    function badgeifyLabels() {
+      var patterns = [
+        ['REGULATORY/INDUSTRY STANDARD', 'tag-regulatory', 'REG / INDUSTRY STD'],
+        ['TECHNICAL/ACCOUNTING FUNDAMENTAL', 'tag-technical', 'TECHNICAL'],
+        ['TECHNICAL/INDUSTRY', 'tag-technical', 'TECHNICAL / INDUSTRY'],
+        ['ILLUSTRATIVE ONLY', 'tag-illustrative', 'ILLUSTRATIVE'],
+        ['REGULATORY', 'tag-regulatory', 'REGULATORY'],
+        ['INDUSTRY', 'tag-industry', 'INDUSTRY'],
+        ['TECHNICAL', 'tag-technical', 'TECHNICAL'],
+        ['ILLUSTRATIVE', 'tag-illustrative', 'ILLUSTRATIVE'],
+        ['DESIGN CHOICE', 'tag-design', 'DESIGN CHOICE'],
+      ];
+      var strongs = document.querySelectorAll('.markdown-section strong');
+      strongs.forEach(function (el) {
+        var text = el.textContent;
+        if (text.charAt(0) !== '[') return;
+        var body = text.slice(1);
+        for (var i = 0; i < patterns.length; i++) {
+          var key = patterns[i][0];
+          if (body.indexOf(key) === 0) {
+            var rest = body.slice(key.length)
+              .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            el.innerHTML = '<span class="tag-badge ' + patterns[i][1] + '">' + patterns[i][2] + '</span>' + rest;
+            return;
+          }
+        }
+      });
+    }
+
     window.$docsify = {
       name: '📘 The Complete PAPG Guide',
       loadSidebar: true,
@@ -311,6 +452,7 @@
         function (hook) {
           hook.doneEach(function () {
             renderPageNav(window.location.hash || '#/');
+            badgeifyLabels();
           });
         },
       ],

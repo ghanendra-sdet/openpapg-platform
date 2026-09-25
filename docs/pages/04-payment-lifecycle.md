@@ -41,6 +41,37 @@ Merchant sees the money in their real bank account
   <p class="diagram-caption">The same chain as an animated sequence flow, paired with the state machine from Part 5. <a href="../assets/images/pg_e2e_sequence_and_state_machine.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
 
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>Message flow and money flow are not the same thing.</strong> The chain above shows requests and responses — data moving between systems. The actual money doesn't move on the same schedule, or always along the exact same path. A "success" message can arrive in under a second; the money it describes might not actually settle into the merchant's bank account for a full business day (Part 3.2). Treating "the message says success" as interchangeable with "the money has arrived" is one of the most common design mistakes in this domain — see 4.1.1 below.</p>
+</div>
+
+### 4.1.1 Message Flow vs. Money Flow
+
+Every diagram in this guide showing arrows between boxes — including the chain above — is a **message flow** diagram: it shows requests, responses, and notifications. It is *not* automatically also a diagram of when or how money physically moves. These are two separate things a PAPG has to track separately.
+
+| | **Message Flow** | **Money Flow** |
+|---|---|---|
+| **What it shows** | API calls, responses, webhooks, status updates | Which account debits, which account credits, and when |
+| **Speed** | Often sub-second to a few seconds | Ranges from "held, not moved" (a card authorization) to "next business day" (settlement) |
+| **Where it's recorded** | `payment_events` (Part 21.3) — an audit trail of what was *communicated* | `ledger_entries` (Part 21.3) — a record of what *actually moved* |
+| **Can they disagree?** | Yes — this is exactly Part 8's scenario 7 ("customer debited, transaction still pending"): the message flow says nothing happened, but the money flow already moved | — |
+
+```mermaid
+flowchart LR
+    subgraph MSG["Message Flow (fast, request/response)"]
+        direction LR
+        C1[Customer] --> M1[Merchant] --> PG1[PG/PA] --> N1[Network] --> I1[Issuer] -.response.-> PG1 -.webhook.-> M1
+    end
+    subgraph MONEY["Money Flow (slower, on its own schedule)"]
+        direction LR
+        CustAcct[Customer's Account] -->|debit| Nodal[Nodal/Escrow Account] -->|T+1 settlement| MerchAcct[Merchant's Account]
+    end
+    MSG -.does not imply.-> MONEY
+```
+
+**Why this distinction matters architecturally:** a system that only tracks message flow (API responses, webhook delivery) has no way to independently catch the scenario where the money moved but the message didn't arrive, or the message said success but the money never actually settled. That independent check is reconciliation's entire job (Part 15) — reconciliation exists *specifically because* message flow and money flow can drift apart, and something has to compare them against each other rather than trusting either one alone.
+
 ## 4.2 Step-by-Step, Explained
 
 1. **Customer clicks "Pay."** The frontend collects the payment method choice (UPI, card, etc.).
@@ -99,6 +130,11 @@ For each of the following, this guide answers: **what happened → why → what 
 - **What/why:** No response arrived within the expected time window at all.
 - **System should:** Treat as `PENDING`, not `FAILED` — a timeout means "unknown," not "no."
 - **QA verifies:** The system does **not** silently mark a timed-out payment as failed and let the merchant re-charge the customer, risking a double debit.
+
+<div class="callout callout-misconception">
+<div class="callout-title">⚠ Common Misconception</div>
+<p><strong>A timeout does not automatically mean the payment failed.</strong> It means the PAPG stopped waiting for an answer — the bank may still be processing it, and the money may still move seconds or minutes later. Marking a timeout as `FAILED` and letting the merchant charge the customer again, on the assumption "it definitely didn't work," is exactly how a genuine double-debit happens in production. Treat a timeout the same way you'd treat "I don't know yet," because that's what it actually is.</p>
+</div>
 
 ### Customer Debited but Merchant Not Updated
 - **What happened:** The bank successfully debited the customer, but the confirmation message back to the PAPG was lost (network drop, server crash, webhook delivery failure).

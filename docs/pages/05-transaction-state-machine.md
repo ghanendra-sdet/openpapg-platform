@@ -78,6 +78,27 @@ Every ❌ in this table is a scenario your automated tests should explicitly try
 
 **[TECHNICAL]** The standard way to implement this is an **idempotency key**: a unique value the client generates and sends with the request. The server stores "I've already processed this exact key" and, on a repeat, returns the original stored result instead of processing it again.
 
+**The exact scenario this exists to prevent, shown end to end:**
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant API as Payment API
+    participant DB as Database
+
+    Client->>API: POST /payments (Idempotency-Key: abc123)
+    API->>DB: Create payment record
+    DB-->>API: Created
+    API-->>Client: 201 Created (but the response is lost in transit)
+    Note over Client,API: Network drops. Client never receives the response<br/>and has no idea whether the payment actually happened.
+    Client->>API: POST /payments (same Idempotency-Key: abc123) — retry
+    API->>DB: Look up key "abc123" first, before creating anything
+    DB-->>API: Already processed — here's the original result
+    API-->>Client: 201 Created (the SAME payment, not a new one)
+```
+
+The client did the only safe thing it could do — retry, since it genuinely couldn't tell whether the first attempt succeeded. The server did the only safe thing *it* could do — check the idempotency key **before** touching the database again, not after. Get that ordering backwards (create first, check for duplicates as an afterthought) and the exact race this diagram exists to prevent becomes possible again under load, even though the code "has idempotency" in some form.
+
 **Race conditions** happen when two things try to update the same transaction's state at almost the same instant — for example, a webhook saying "SUCCESS" arrives at the same moment a scheduled timeout job is about to mark the same transaction "FAILED." Without protection, both could partially apply, corrupting the state.
 
 **[DESIGN CHOICE]** Common solutions: database-level row locking during a state transition, or a distributed lock (often built on Redis) that ensures only one process can update a given transaction's state at a time.
