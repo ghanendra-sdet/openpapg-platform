@@ -66,6 +66,20 @@
       color: var(--text-muted);
     }
 
+    /* Sidebar hamburger toggle - docsify hardcodes its background to
+       translucent white (both in its base state and in the mobile
+       "body.close" state), which shows up as a glaring white patch
+       against a dark sidebar. The three bars themselves are hardcoded to
+       docsify's own default green via --theme-color, which this page
+       never defines - pin them to something theme-aware instead. */
+    .sidebar-toggle,
+    body.close .sidebar-toggle {
+      background-color: var(--sidebar-bg) !important;
+    }
+    .sidebar-toggle span {
+      background-color: var(--text) !important;
+    }
+
     .sidebar ul li a {
       color: var(--text-muted);
     }
