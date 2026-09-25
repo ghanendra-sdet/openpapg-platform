@@ -139,4 +139,19 @@ Notice this is the same event Part 1.2's tea-stall QR example and Part 4's full 
 
 **[INDUSTRY]** — Every company name in this section (bank or TPAP) is a real, illustrative example of who typically occupies that role today, not a regulatory requirement or a claim about current partnerships. Company presence and partnerships in this market change; verify current specifics before citing them anywhere that matters.
 
+## 2.6 Bank & Card Rails, Compared Concretely
+
+Part 2.2 introduced the rails at a glance. Here they are again, compared on the dimensions that actually matter when building a PAPG — settlement type, live limits, and operating hours **[REGULATORY — limits and thresholds change by RBI/NPCI circular; verify current figures directly at rbi.org.in / npci.org.in before citing in any real document]**:
+
+| Rail | Settlement Type | Typical Limit | Operating Hours | Reference Number |
+|---|---|---|---|---|
+| **UPI** | Real-time, per-transaction ("push") | ₹1 lakh/day for most person-to-person payments; higher category-specific ceilings exist (up to ₹2 lakh for capital markets/insurance, ₹5 lakh for IPO/RBI Retail Direct subscriptions), and a separately raised daily ceiling applies to verified merchant categories | 24×7×365 | A 12-digit UPI transaction reference number |
+| **IMPS** | Real-time, per-transaction | Commonly capped around ₹5 lakh per transaction — but set per bank/channel, not uniformly by NPCI | 24×7×365 (designed as an always-on rail from the start) | A UTR-style reference number, returned immediately |
+| **NEFT** | Batch — 48 half-hourly settlement batches per day | No RBI-mandated minimum or maximum; the remitting bank may still apply its own cap | 24×7×365 since December 2019 (the old "bank hours only" restriction no longer applies) | A UTR (Unique Transaction Reference) |
+| **RTGS** | Real-time, *gross* — each transaction settled individually, never netted with others | ₹2 lakh minimum, no maximum | 24×7×365 since December 2020 | A UTR |
+
+**Why this distinction matters for a PAPG's bank-adapter layer (Part 9.2):** NEFT's batch model means a legitimately successful transfer can sit in a "pending" state for up to ~30 minutes waiting for the next batch — treating that as a failure and auto-retrying would risk creating a duplicate transfer. RTGS and IMPS, by contrast, settle individually and near-instantly, so a payment stuck "pending" for more than a few seconds on those rails is a genuine signal something needs investigating, not just "wait for the next batch."
+
+**MDR and the RuPay/UPI carve-out [REGULATORY — this specific area is actively evolving; verify the current position directly at rbi.org.in before citing]:** RuPay debit cards and UPI transactions have carried a mandatory **zero Merchant Discount Rate (MDR)** since 1 January 2020, under Section 10A of the Payment and Settlement Systems Act, 2007 — a merchant pays nothing to the PA/bank for accepting these specific instruments, which is a significant part of why UPI adoption grew as fast as it did. Visa and Mastercard, as private international networks, are not covered by that carve-out — a PAPG charges (and itself pays upstream) real MDR on Visa/Mastercard transactions, commonly in the 0.4%–0.9% range for debit cards and meaningfully higher for credit cards, entirely separate from the zero-MDR UPI/RuPay-debit flow. **This is a live policy area, not settled history** — proposals to reintroduce a small MDR on larger UPI merchant transactions have been publicly discussed and reported. A PAPG's fee-calculation module (Part 16) should never hardcode "UPI = permanently zero fee" as an architectural assumption — MDR-by-instrument-type belongs in merchant-configurable data that can change when the regulation does, not in application logic.
+
 ---

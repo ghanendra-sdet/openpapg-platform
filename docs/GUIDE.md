@@ -249,6 +249,21 @@ Notice this is the same event Part 1.2's tea-stall QR example and Part 4's full 
 
 **[INDUSTRY]** — Every company name in this section (bank or TPAP) is a real, illustrative example of who typically occupies that role today, not a regulatory requirement or a claim about current partnerships. Company presence and partnerships in this market change; verify current specifics before citing them anywhere that matters.
 
+## 2.6 Bank & Card Rails, Compared Concretely
+
+Part 2.2 introduced the rails at a glance. Here they are again, compared on the dimensions that actually matter when building a PAPG — settlement type, live limits, and operating hours **[REGULATORY — limits and thresholds change by RBI/NPCI circular; verify current figures directly at rbi.org.in / npci.org.in before citing in any real document]**:
+
+| Rail | Settlement Type | Typical Limit | Operating Hours | Reference Number |
+|---|---|---|---|---|
+| **UPI** | Real-time, per-transaction ("push") | ₹1 lakh/day for most person-to-person payments; higher category-specific ceilings exist (up to ₹2 lakh for capital markets/insurance, ₹5 lakh for IPO/RBI Retail Direct subscriptions), and a separately raised daily ceiling applies to verified merchant categories | 24×7×365 | A 12-digit UPI transaction reference number |
+| **IMPS** | Real-time, per-transaction | Commonly capped around ₹5 lakh per transaction — but set per bank/channel, not uniformly by NPCI | 24×7×365 (designed as an always-on rail from the start) | A UTR-style reference number, returned immediately |
+| **NEFT** | Batch — 48 half-hourly settlement batches per day | No RBI-mandated minimum or maximum; the remitting bank may still apply its own cap | 24×7×365 since December 2019 (the old "bank hours only" restriction no longer applies) | A UTR (Unique Transaction Reference) |
+| **RTGS** | Real-time, *gross* — each transaction settled individually, never netted with others | ₹2 lakh minimum, no maximum | 24×7×365 since December 2020 | A UTR |
+
+**Why this distinction matters for a PAPG's bank-adapter layer (Part 9.2):** NEFT's batch model means a legitimately successful transfer can sit in a "pending" state for up to ~30 minutes waiting for the next batch — treating that as a failure and auto-retrying would risk creating a duplicate transfer. RTGS and IMPS, by contrast, settle individually and near-instantly, so a payment stuck "pending" for more than a few seconds on those rails is a genuine signal something needs investigating, not just "wait for the next batch."
+
+**MDR and the RuPay/UPI carve-out [REGULATORY — this specific area is actively evolving; verify the current position directly at rbi.org.in before citing]:** RuPay debit cards and UPI transactions have carried a mandatory **zero Merchant Discount Rate (MDR)** since 1 January 2020, under Section 10A of the Payment and Settlement Systems Act, 2007 — a merchant pays nothing to the PA/bank for accepting these specific instruments, which is a significant part of why UPI adoption grew as fast as it did. Visa and Mastercard, as private international networks, are not covered by that carve-out — a PAPG charges (and itself pays upstream) real MDR on Visa/Mastercard transactions, commonly in the 0.4%–0.9% range for debit cards and meaningfully higher for credit cards, entirely separate from the zero-MDR UPI/RuPay-debit flow. **This is a live policy area, not settled history** — proposals to reintroduce a small MDR on larger UPI merchant transactions have been publicly discussed and reported. A PAPG's fee-calculation module (Part 16) should never hardcode "UPI = permanently zero fee" as an architectural assumption — MDR-by-instrument-type belongs in merchant-configurable data that can change when the regulation does, not in application logic.
+
 ---
 
 # PART 3 — PAPG Fundamentals: Payment Gateway vs. Payment Aggregator, and Everything Around Them
@@ -606,10 +621,49 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 - **Purpose:** Encapsulate the specific technical integration details of each payment rail behind a common internal interface, so the core Payment Processing module (7.4) doesn't need to know UPI-specific vs. card-specific logic directly.
 - **Functional requirements per method:**
   - **UPI:** Support both "Collect" (merchant requests, customer approves in their app) and "Intent/QR" (customer scans/clicks and pays directly) flows.
-  - **Cards:** Support the two-step authorize-then-capture flow; support 3D Secure / OTP-based authentication as mandated by RBI for card-not-present transactions **[REGULATORY — verify current requirement]**.
+  - **Cards:** Support the two-step authorize-then-capture flow; support 3D Secure authentication as mandated by RBI for card-not-present transactions **[REGULATORY — verify current requirement at rbi.org.in]** — see the dedicated breakdown below.
   - **Net Banking:** Redirect flow to the issuing bank's own portal and back.
   - **Wallets:** Integration with each supported wallet provider's own API.
 - **QA scenarios:** Each method's specific failure modes are tested independently (wrong UPI PIN vs. expired card vs. wallet insufficient balance are different code paths with different correct behaviors).
+
+**3D Secure, concretely [REGULATORY/TECHNICAL — verify the current mandate text at rbi.org.in and the current EMVCo spec version at emvco.com before citing]:** RBI has required a second authentication factor beyond just the card number for card-not-present transactions since well before "3D Secure" became the industry's common name for it — this is RBI's own **Additional Factor of Authentication (AFA)** requirement, which the global EMV 3-D Secure protocol happens to satisfy. The actual message flow, once a card number is entered:
+
+```mermaid
+sequenceDiagram
+    participant Customer
+    participant Merchant as Merchant Checkout
+    participant TDS as 3DS Server (PG/PA side)
+    participant DS as Directory Server
+    participant ACS as Issuer's ACS
+    Customer->>Merchant: Enters card details
+    Merchant->>TDS: Initiate authentication
+    TDS->>DS: Transaction + device data
+    DS->>ACS: Route to the card's issuing bank
+    alt Low-risk, high-confidence transaction
+        ACS-->>DS: Frictionless approval
+        DS-->>TDS: Authenticated, no challenge needed
+    else Risk score above threshold
+        ACS-->>Customer: Challenge (OTP / bank app approval / biometric)
+        Customer->>ACS: Completes challenge
+        ACS-->>DS: Authentication result
+        DS-->>TDS: Authenticated (or failed)
+    end
+    TDS->>Merchant: Proceed to authorization
+```
+
+The key point for a PAPG's own architecture: **authentication and authorization are two separate steps, handled by two separate parties.** The issuer's ACS only confirms "this really is the cardholder" — it says nothing about whether the issuer will actually approve the money movement. A successful 3DS challenge does not guarantee a successful authorization. A PAPG's state machine (Part 5) needs a distinct `AUTHENTICATION_PENDING` state ahead of `AUTHORIZATION_PENDING`, not one combined "verifying" state — otherwise it becomes impossible to write a QA scenario that separates "3DS passed, authorization declined" from "3DS itself failed," even though those are two completely different failure modes with different customer-facing messages.
+
+**Recurring payments: NACH vs. UPI AutoPay [REGULATORY — verify current thresholds at rbi.org.in before citing, as this framework has been actively updated]:** a PAPG supporting subscriptions/EMIs/SIPs needs to model two genuinely different mandate mechanisms, both governed by RBI's e-mandate framework for recurring payments:
+
+| | **NACH / Bank e-Mandate** | **UPI AutoPay** |
+|---|---|---|
+| Registered against | The customer's bank account directly | The customer's UPI ID (VPA) |
+| Who executes each debit | The bank, per the standing mandate | The customer's UPI app / PSP bank, per the standing mandate |
+| Typical use | EMIs, insurance premiums, mutual fund SIPs — often larger-value, less "app-native" | Subscriptions, OTT, smaller recurring merchant charges — natively UPI-first |
+| First debit | Requires full Additional Factor Authentication | Requires full Additional Factor Authentication |
+| Subsequent debits under the standing limit | No fresh AFA required each time | No fresh AFA required each time |
+
+Both mechanisms share the same core AFA-exemption principle: below a defined per-transaction threshold, only the *first* debit under a mandate needs full customer authentication — every debit after that runs automatically, provided the customer receives a notification ahead of each debit (a pre-debit notification window is itself an RBI requirement, not optional UX polish) and can cancel the mandate at any time. **A PAPG must never treat "recurring" as exempt from the debit-notification and cancellation requirements just because AFA itself is skipped for later debits** — those are two separate compliance obligations, and dropping either one is a real, auditable gap, not a UX shortcut.
 
 ## 7.6 Refund Management & Reversal Management
 

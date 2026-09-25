@@ -52,10 +52,49 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 - **Purpose:** Encapsulate the specific technical integration details of each payment rail behind a common internal interface, so the core Payment Processing module (7.4) doesn't need to know UPI-specific vs. card-specific logic directly.
 - **Functional requirements per method:**
   - **UPI:** Support both "Collect" (merchant requests, customer approves in their app) and "Intent/QR" (customer scans/clicks and pays directly) flows.
-  - **Cards:** Support the two-step authorize-then-capture flow; support 3D Secure / OTP-based authentication as mandated by RBI for card-not-present transactions **[REGULATORY — verify current requirement]**.
+  - **Cards:** Support the two-step authorize-then-capture flow; support 3D Secure authentication as mandated by RBI for card-not-present transactions **[REGULATORY — verify current requirement at rbi.org.in]** — see the dedicated breakdown below.
   - **Net Banking:** Redirect flow to the issuing bank's own portal and back.
   - **Wallets:** Integration with each supported wallet provider's own API.
 - **QA scenarios:** Each method's specific failure modes are tested independently (wrong UPI PIN vs. expired card vs. wallet insufficient balance are different code paths with different correct behaviors).
+
+**3D Secure, concretely [REGULATORY/TECHNICAL — verify the current mandate text at rbi.org.in and the current EMVCo spec version at emvco.com before citing]:** RBI has required a second authentication factor beyond just the card number for card-not-present transactions since well before "3D Secure" became the industry's common name for it — this is RBI's own **Additional Factor of Authentication (AFA)** requirement, which the global EMV 3-D Secure protocol happens to satisfy. The actual message flow, once a card number is entered:
+
+```mermaid
+sequenceDiagram
+    participant Customer
+    participant Merchant as Merchant Checkout
+    participant TDS as 3DS Server (PG/PA side)
+    participant DS as Directory Server
+    participant ACS as Issuer's ACS
+    Customer->>Merchant: Enters card details
+    Merchant->>TDS: Initiate authentication
+    TDS->>DS: Transaction + device data
+    DS->>ACS: Route to the card's issuing bank
+    alt Low-risk, high-confidence transaction
+        ACS-->>DS: Frictionless approval
+        DS-->>TDS: Authenticated, no challenge needed
+    else Risk score above threshold
+        ACS-->>Customer: Challenge (OTP / bank app approval / biometric)
+        Customer->>ACS: Completes challenge
+        ACS-->>DS: Authentication result
+        DS-->>TDS: Authenticated (or failed)
+    end
+    TDS->>Merchant: Proceed to authorization
+```
+
+The key point for a PAPG's own architecture: **authentication and authorization are two separate steps, handled by two separate parties.** The issuer's ACS only confirms "this really is the cardholder" — it says nothing about whether the issuer will actually approve the money movement. A successful 3DS challenge does not guarantee a successful authorization. A PAPG's state machine (Part 5) needs a distinct `AUTHENTICATION_PENDING` state ahead of `AUTHORIZATION_PENDING`, not one combined "verifying" state — otherwise it becomes impossible to write a QA scenario that separates "3DS passed, authorization declined" from "3DS itself failed," even though those are two completely different failure modes with different customer-facing messages.
+
+**Recurring payments: NACH vs. UPI AutoPay [REGULATORY — verify current thresholds at rbi.org.in before citing, as this framework has been actively updated]:** a PAPG supporting subscriptions/EMIs/SIPs needs to model two genuinely different mandate mechanisms, both governed by RBI's e-mandate framework for recurring payments:
+
+| | **NACH / Bank e-Mandate** | **UPI AutoPay** |
+|---|---|---|
+| Registered against | The customer's bank account directly | The customer's UPI ID (VPA) |
+| Who executes each debit | The bank, per the standing mandate | The customer's UPI app / PSP bank, per the standing mandate |
+| Typical use | EMIs, insurance premiums, mutual fund SIPs — often larger-value, less "app-native" | Subscriptions, OTT, smaller recurring merchant charges — natively UPI-first |
+| First debit | Requires full Additional Factor Authentication | Requires full Additional Factor Authentication |
+| Subsequent debits under the standing limit | No fresh AFA required each time | No fresh AFA required each time |
+
+Both mechanisms share the same core AFA-exemption principle: below a defined per-transaction threshold, only the *first* debit under a mandate needs full customer authentication — every debit after that runs automatically, provided the customer receives a notification ahead of each debit (a pre-debit notification window is itself an RBI requirement, not optional UX polish) and can cancel the mandate at any time. **A PAPG must never treat "recurring" as exempt from the debit-notification and cancellation requirements just because AFA itself is skipped for later debits** — those are two separate compliance obligations, and dropping either one is a real, auditable gap, not a UX shortcut.
 
 ## 7.6 Refund Management & Reversal Management
 
