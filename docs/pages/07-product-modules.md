@@ -28,6 +28,19 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 - **QA scenarios:** Invalid document format rejected at upload; expired documents flagged; a merchant with an unresolved KYC flag cannot be activated regardless of other steps being complete.
 - **Security:** This is some of the most sensitive data in the whole platform — apply the strictest access controls and audit logging (see Part 12) to every read of KYC data.
 
+**KYC is the identity check. AML is the ongoing behavioral check — they are not the same module [REGULATORY — verify current text directly against RBI's KYC Master Direction and the Prevention of Money Laundering Act (PMLA), 2002 before citing]:** KYC answers "is this merchant who they claim to be, once, at onboarding." AML (Anti-Money Laundering) answers a different, continuous question: "does this merchant's *ongoing transaction behavior* look like it's being used to launder money," and it doesn't stop once onboarding is complete.
+
+| AML Concept | What It Actually Requires |
+|---|---|
+| **Risk-Based Customer Due Diligence (CDD)** | Classify merchants into risk categories (not a flat one-size-fits-all check) and calibrate how much scrutiny each category gets — a high-risk-category merchant genuinely needs deeper checks than a low-risk one. |
+| **Enhanced Due Diligence (EDD)** | Extra scrutiny for higher-risk merchants — larger transaction volumes, higher-risk business categories, or other flagged factors. |
+| **Beneficial Ownership** | Identifying the *real* human(s) who ultimately own/control a merchant entity, not just the entity's registered name — a shell company's registered director isn't necessarily who actually controls it. |
+| **Sanctions / PEP Screening** | Checking merchants (and, depending on scope, high-value transaction counterparties) against sanctions lists and Politically Exposed Person lists — a PAPG cannot simply not check this and claim it wasn't its job. |
+| **Ongoing Transaction Monitoring** | Watching for patterns that don't match a merchant's declared business profile (e.g., a small stated retail business suddenly processing volumes consistent with something else entirely). |
+| **STR (Suspicious Transaction Report)** | A formal report filed with the Director, FIU-IND (Financial Intelligence Unit – India), when a transaction pattern looks suspicious or when adequate CDD can't be completed for a customer — this is a *filing obligation*, not an internal decision the PAPG can simply resolve by closing the account quietly. |
+
+**Why this belongs in the architecture, not just the compliance team's policy binder:** ongoing transaction monitoring and STR triggers need to be wired into the same event stream the fraud/risk engine (Part 7.11) already consumes — AML and fraud detection look at overlapping signals (velocity, unusual patterns) for different legal reasons, and a PAPG that builds fraud detection without also routing AML-relevant signals to a compliance review queue has built half the required system.
+
 ## 7.3 User Management, Authentication, Authorization / RBAC
 
 - **Purpose:** Control who can log in and what they're allowed to do — both merchant-side users and internal PAPG staff.

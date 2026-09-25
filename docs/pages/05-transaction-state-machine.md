@@ -6,11 +6,17 @@ A payment isn't just "success or fail." It moves through a small number of well-
 
 ## 5.2 The Core States
 
+**A note on scope before the diagram:** the base machine below covers UPI/Net Banking (`PROCESSING`) and the general card flow (`AUTHORIZED`) at the level of detail most of this guide operates at. Part 7.5 goes one level deeper specifically for cards and introduces `AUTHENTICATION_PENDING`/`AUTHORIZATION_PENDING` as the 3DS-aware version of what this diagram shows as a single `INITIATED → AUTHORIZED` step — this section now reflects that same split, so the two parts of this guide agree with each other rather than one promising detail the other doesn't show.
+
 ```mermaid
 stateDiagram-v2
     [*] --> CREATED: Merchant creates an Order
     CREATED --> INITIATED: Customer starts paying
-    INITIATED --> AUTHORIZED: Card flow — bank approves, funds held
+    INITIATED --> AUTHENTICATION_PENDING: Card flow — 3DS/AFA challenge sent (Part 7.5)
+    AUTHENTICATION_PENDING --> AUTHORIZATION_PENDING: Authentication succeeds
+    AUTHENTICATION_PENDING --> FAILED: Authentication fails, or customer abandons the challenge
+    AUTHORIZATION_PENDING --> AUTHORIZED: Issuer approves, funds held
+    AUTHORIZATION_PENDING --> FAILED: Issuer declines authorization
     INITIATED --> PROCESSING: UPI/Net Banking flow — request sent to bank
     PROCESSING --> SUCCESS: Bank confirms debit
     PROCESSING --> FAILED: Bank declines
@@ -28,24 +34,45 @@ stateDiagram-v2
 
 <div class="diagram-block">
   <img src="../assets/images/payment_state_machine_fsm_animated.svg" alt="Animated finite state machine diagram of payment status transitions" loading="lazy">
-  <p class="diagram-caption">The same state machine, animated. <a href="../assets/images/payment_state_machine_fsm_animated.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
+  <p class="diagram-caption">The same state machine, animated. (Predates the `AUTHENTICATION_PENDING`/`AUTHORIZATION_PENDING` split above — treat the Mermaid diagram as current.) <a href="../assets/images/payment_state_machine_fsm_animated.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
+
+**Why this split matters, concretely (this is the exact scenario Part 4.3 walks through end to end):** without these two states, a card payment that fails 3DS authentication and one that passes authentication but gets declined by the issuer look identical from the outside — both just become `FAILED`. That's the wrong customer experience (one is "your bank blocked this," the other is "you didn't complete the verification step") and the wrong QA signal (they're different bugs if they happen unexpectedly). Every ❌ in the matrix below is still a scenario your automated tests should explicitly try to force and confirm the system rejects.
 
 ## 5.3 The State Transition Matrix
 
-| From \ To | CREATED | INITIATED | PROCESSING | AUTHORIZED | SUCCESS | FAILED | PENDING | REFUNDED |
-|---|---|---|---|---|---|---|---|---|
-| **CREATED** | — | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **INITIATED** | ❌ | — | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **PROCESSING** | ❌ | ❌ | — | ❌ | ✅ | ✅ | ✅ | ❌ |
-| **AUTHORIZED** | ❌ | ❌ | ❌ | — | ✅ | ✅ | ❌ | ❌ |
-| **PENDING** | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | — | ❌ |
-| **SUCCESS** | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ | ✅ |
-| **FAILED** | ❌ | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ |
+| From \ To | CREATED | INITIATED | AUTH­ENTI­CATION_ PENDING | AUTH­ORI­ZATION_ PENDING | PROCESSING | AUTHORIZED | SUCCESS | FAILED | PENDING | REFUNDED |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **CREATED** | — | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **INITIATED** | ❌ | — | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **AUTHENTICATION_PENDING** | ❌ | ❌ | — | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| **AUTHORIZATION_PENDING** | ❌ | ❌ | ❌ | — | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ |
+| **PROCESSING** | ❌ | ❌ | ❌ | ❌ | — | ❌ | ✅ | ✅ | ✅ | ❌ |
+| **AUTHORIZED** | ❌ | ❌ | ❌ | ❌ | ❌ | — | ✅ | ✅ | ❌ | ❌ |
+| **PENDING** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | — | ❌ |
+| **SUCCESS** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ | ✅ |
+| **FAILED** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ |
 
 Every ❌ in this table is a scenario your automated tests should explicitly try to force — and confirm the system correctly *rejects* it — because in a financial system, an "impossible" state transition being silently allowed is exactly how money gets lost or duplicated.
 
-## 5.4 Idempotency, Race Conditions, and Concurrent Callbacks
+## 5.4 Every State, at a Glance
+
+| State | Terminal? | Retryable? | Has Money Actually Moved? | Webhook Fires? |
+|---|---|---|---|---|
+| `CREATED` | No | — | No | No |
+| `INITIATED` | No | Yes | No | No |
+| `AUTHENTICATION_PENDING` | No | No — customer must complete or abandon the challenge in front of them | No | No |
+| `AUTHORIZATION_PENDING` | No | No — waiting on the issuer's own response | No | No |
+| `PROCESSING` | No | No — waiting on the bank/network's own response | No | No |
+| `AUTHORIZED` | No | No | **Held, not moved** — the customer's funds are blocked but not yet captured | Yes — `payment.authorized` |
+| `PENDING` | No | N/A — this state itself represents "we don't know yet," not something to retry | Unknown until resolved — this is exactly why it can't be treated as either success or failure | No (until resolved) |
+| `SUCCESS` | Yes (for the payment itself — refunds branch off it) | No | **Yes** | Yes — `payment.success` |
+| `FAILED` | Yes | Yes — a *new* payment attempt, not a retry of this one | No | Yes — `payment.failed` |
+| `REFUNDED` | Yes | No | Yes — money moved back out | Yes — `payment.refunded` |
+| `PARTIALLY_REFUNDED` | No — more refunds can still follow | No | Yes — partially | Yes — `payment.refunded` |
+| `DISPUTED` | No — resolves to `WON`/`LOST` per Part 7.12 | No | Already moved; now contested | Yes — `payment.disputed` |
+
+## 5.5 Idempotency, Race Conditions, and Concurrent Callbacks
 
 **Idempotency** means: if the exact same request reaches the server more than once, the result is the same as if it had only happened once — no duplicate side effects.
 

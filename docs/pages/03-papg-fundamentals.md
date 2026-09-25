@@ -46,6 +46,10 @@ flowchart TD
 
 On settlement timing specifically: there is no longer a single rigid "T+1 for everyone" rule written into the Directions — the exact cycle is now a commercially negotiated term between the PA and each merchant, provided the terms are fair and transparent. What *is* fixed is a floor: crediting merchant funds no later than **T+1 banking day** is a merchant's contractual right that a PA cannot negotiate away.
 
+**Two more obligations that come with the PA authorization itself, beyond escrow and net worth [REGULATORY — verify current text directly at rbi.org.in before citing]:**
+1. **A designated grievance/nodal officer.** A PA must appoint an officer responsible for customer and merchant grievance handling and regulatory queries, publish that officer's contact details, and maintain a defined escalation matrix — a support inbox with no formal ownership or escalation path doesn't satisfy this.
+2. **Outsourcing risk management.** When a PA outsources technology or operational functions to a third-party vendor (cloud hosting, a KYC-verification vendor, a customer-support provider), RBI's outsourcing guidelines still apply — the PA remains accountable for that vendor's data security and service quality; "our vendor made the mistake" isn't a compliance defense. This matters architecturally too: any third-party service a PAPG integrates (Part 9) inherits this same accountability chain, so vendor selection is a compliance decision, not purely a technical one.
+
 ## 3.3 Core Vocabulary, Defined Four Ways Each
 
 | Term | Simple | Technical | Real Example | Where Used |

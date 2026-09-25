@@ -76,6 +76,19 @@ For each of the following, this guide answers: **what happened → why → what 
 - **Merchant sees:** Webhook `payment.failed`.
 - **QA verifies:** No ledger entry was created for a failed payment; the specific decline reason is preserved for support/debugging.
 
+### Card Authentication Succeeds, Authorization Fails
+- **What/why:** A card payment where the customer *does* complete 3D Secure/AFA correctly (Part 7.5) — proving they really are the cardholder — but the issuer then declines the actual authorization anyway (insufficient funds, a risk hold on the account, an exceeded limit). This is a genuinely different failure from "Failed Payment" above, and this guide's own state machine (Part 5.2) was specifically restructured to be able to represent it as a distinct path, not collapsed into one generic `FAILED`.
+- **Business explanation:** proving *who you are* and the bank agreeing to *release money* are two separate questions, answered by two separate systems (the issuer's ACS for authentication, the issuer's core authorization system for the actual funds decision) — passing the first doesn't guarantee the second.
+- **Technical flow:** `INITIATED → AUTHENTICATION_PENDING → AUTHORIZATION_PENDING → FAILED`. The transition into `AUTHORIZATION_PENDING` only happens *because* authentication succeeded — a payment that never even reaches this state failed at a different, earlier step (Part 5.3's matrix shows both paths explicitly).
+- **API flow:** the client sees the same `POST /v1/payments` → status-polling pattern as any other payment (Part 18); nothing about the request shape differs. The distinguishing signal is entirely in the final `status` value and its accompanying decline reason.
+- **State transitions:** see above — this is precisely why `AUTHENTICATION_PENDING` and `AUTHORIZATION_PENDING` need to be two states, not one.
+- **Money movement:** none. Authentication alone never holds or moves funds — only a successful *authorization* would have (and even then, only as a hold, not a movement, until capture).
+- **Ledger:** no entry — matches the "Failed Payment" rule that a failed payment produces no ledger record at all.
+- **Webhook:** `payment.failed`, with a decline reason that a well-built system can distinguish from an authentication-stage failure (e.g., `authorization_declined` vs. `authentication_failed`) — collapsing both into one generic `payment_failed` reason code throws away information a merchant's own support team genuinely needs.
+- **Customer sees:** "Your bank declined this payment" — not "please try verifying again," since re-attempting authentication won't fix a bank-side decline.
+- **Merchant sees:** the same `payment.failed` webhook as any other decline, but ideally with the reason distinguishing "customer failed verification" (a customer-side problem) from "bank declined" (not something the merchant or customer can immediately fix by retrying the same card).
+- **QA verifies:** a mocked issuer that approves authentication but declines authorization actually produces `AUTHENTICATION_PENDING → AUTHORIZATION_PENDING → FAILED`, not a state machine that jumps straight from `AUTHENTICATION_PENDING` to `FAILED` and silently loses the fact that authentication itself had succeeded.
+
 ### Pending Payment
 - **What/why:** The PAPG sent the request, but hasn't received a definitive answer yet — the bank is slow, or the network is congested.
 - **System should:** Mark `PENDING`, **never assume success or failure**, and actively poll or wait for a delayed callback to resolve it.

@@ -31,4 +31,21 @@
 
 A typical e-commerce catalog app leaking data is bad. A PAPG platform has an additional category of risk: **direct, automatable financial loss.** A missed idempotency check isn't just a bug — it's a double charge. A missed authorization check isn't just a data leak — it's an unauthorized refund. This is why security in this guide isn't a separate "add-on" section; it's referenced throughout Parts 4, 5, 7, and 8 as well.
 
+## 12.3 The DPDP Act: India's Data-Privacy Law, Distinct From RBI's Rules
+
+Everything in 12.1 is about keeping data *secure* — encrypted, access-controlled, tokenized. **The DPDP Act (Digital Personal Data Protection Act, 2023) is a separate legal regime about what you're *allowed to do* with personal data in the first place**, and a PAPG handles a lot of personal data beyond just card numbers: names, phone numbers, addresses, KYC documents, transaction history **[REGULATORY — verify current text and effective dates directly at meity.gov.in before citing, as this framework's compliance timeline is still phasing in]**.
+
+| Concept | What It Means for a PAPG |
+|---|---|
+| **Data Fiduciary** | Any entity that decides *why* and *how* personal data is processed — a PAPG collecting customer/merchant personal data is a Data Fiduciary, not a passive processor, for the data it controls. |
+| **Data Principal** | The individual the data is about — a customer, a merchant's beneficial owner, an end user. |
+| **Consent + Notice** | Personal data collected on the basis of consent requires a plain-language notice at the point of collection, explaining what's collected, why, and how the person can exercise their rights — a formal requirement, not just a "good UX" nicety. |
+| **Purpose Limitation** | Data collected for one stated purpose (e.g., KYC verification) shouldn't be silently repurposed for another (e.g., marketing) without fresh consent. |
+| **Data Principal Rights** | Access, correction, and erasure of their own data — a PAPG's architecture needs an actual mechanism to fulfill these requests, not just a policy document promising them. |
+| **Breach Notification** | A personal data breach must be reported to the Data Protection Board of India, and affected individuals notified — with a defined notification window and real penalties attached (reported as high as ₹250 crore per breach in the Act's tiered penalty structure). |
+
+**Current status as of this guide's writing [REGULATORY — verify the live compliance timeline before treating any date here as still accurate]:** the Data Protection Board became operational once the DPDP Rules were notified, but the Act's own phase-in design means the substantive day-to-day obligations (consent flows, breach-reporting windows, data-principal-rights fulfillment) reach full compliance-enforceable status on a later date than the Board's own creation — **a PAPG should not assume "the Board exists" means "we're already fully in scope," nor assume the reverse** ("it's not fully in force yet" is not the same as "we can ignore it while building"). Treat this as an active compliance program to build now, timed against the actual phase-in schedule you verify directly.
+
+**How this differs from RBI's own data rules (Part 9.9):** RBI's data-localization requirement is about *where* payment data physically sits. DPDP is about *what you're allowed to do* with personal data regardless of where it sits. A PAPG needs to satisfy both, and they are not substitutes for each other — being fully RBI-compliant on storage location says nothing about whether your consent flow or breach-notification process satisfies DPDP.
+
 ---

@@ -44,7 +44,10 @@ Matched   Mismatch
 | **Missing Transaction** | The bank shows a transaction the internal system has no record of at all — a serious flag, potentially indicating a lost webhook (Part 8, scenario 7). |
 | **Duplicate Transaction** | The same transaction appears to have been recorded/settled more than once. |
 | **Settlement Mismatch** | The amount actually paid out doesn't match what was expected based on internal calculations. |
+| **Refund Mismatch** | Internal records show a refund as processed, but the bank's file shows the money never actually left (or vice versa) — easy to miss because it hides inside a transaction that otherwise "looks" reconciled on the original payment. |
+| **Fee Mismatch** | The MDR/fee actually deducted by the bank/network doesn't match what the PAPG's own fee-calculation logic (Part 16) expected — usually the first sign of a stale or incorrectly configured merchant fee rate. |
+| **GST Mismatch** | The tax amount charged on the PA's own fee doesn't match what was actually invoiced/remitted — a narrower, finance-specific case of a fee mismatch, but tracked separately since it has its own compliance and filing consequences distinct from the underlying MDR itself. |
 
-Every mismatch category above should have an automated detection rule and a defined resolution owner (usually a Finance Operations role) — an unreconciled mismatch left unresolved is, in effect, unexplained money.
+Every mismatch category above should have an automated detection rule and a defined resolution owner (usually a Finance Operations role) — an unreconciled mismatch left unresolved is, in effect, unexplained money. Note that **Refund, Fee, and GST mismatches specifically require reconciling against the *settlement* file, not just the original transaction file** — a payment can reconcile perfectly at the transaction level while still hiding a mismatch in what was actually deducted or paid out downstream, which is exactly why these three are tracked as distinct categories rather than folded into "Settlement Mismatch" generically.
 
 ---

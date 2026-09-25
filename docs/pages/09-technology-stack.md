@@ -33,7 +33,7 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 | **API Gateway** | A single entry point that handles routing, authentication, and rate limiting before requests reach internal services **[TECHNICAL]**. |
 | **Authentication** | API keys (simple, common for server-to-server merchant integration) or OAuth 2.0 (more complex, better for delegated/third-party access). |
 | **Rate Limiting** | Capping how many requests a client can make in a time window, to protect the system from abuse or accidental overload. |
-| **Idempotency** | Covered in depth in Part 5.4. |
+| **Idempotency** | Covered in depth in Part 5.5. |
 | **Versioning** | Changing an API without breaking existing integrations — commonly via a version in the URL (`/v1/payments`) or a header. |
 | **Request Validation** | Rejecting malformed requests (wrong types, missing required fields, invalid enum values) before they reach business logic. |
 | **Response Standards** | Consistent success/error shapes across every endpoint, so client code can handle errors generically. |
@@ -64,7 +64,7 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 | **Write-Behind** | Writes go to the cache immediately and to the database asynchronously later — faster, but risks data loss if the cache fails before the write reaches the database; rarely appropriate for financial data. |
 | **TTL** | Time-To-Live — how long a cached value is considered valid before it must be refreshed. |
 | **Cache Invalidation** | Explicitly removing/updating a cached value when the underlying data changes (e.g., a merchant's fee configuration is updated). |
-| **Distributed Locks** | Using Redis (or similar) to ensure only one process across a whole cluster performs a given critical operation at a time (Part 5.4). |
+| **Distributed Locks** | Using Redis (or similar) to ensure only one process across a whole cluster performs a given critical operation at a time (Part 5.5). |
 | **What Should NOT Be Cached** | The current, authoritative status of a payment mid-flight. Caching a stale "PENDING" when the real status has already resolved to "SUCCESS" is a dangerous class of bug — always read the source of truth for anything about to trigger a financial action. |
 
 ## 9.6 Messaging & Event-Driven Architecture
@@ -77,7 +77,7 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 | **Consumer Groups** | Multiple instances of a service sharing the work of consuming a stream, each message processed by only one instance in the group. |
 | **Partitions** | How a topic/stream is split for parallelism — messages with the same key (e.g., the same transaction ID) typically go to the same partition to preserve their relative order. |
 | **Ordering** | Guaranteed only *within* a partition, not globally across an entire topic — a design detail that matters a lot for transaction event streams. |
-| **At-Least-Once Delivery** | The realistic guarantee most systems provide — a message might be delivered more than once, so consumers must be idempotent (Part 5.4) rather than assuming exactly-once. |
+| **At-Least-Once Delivery** | The realistic guarantee most systems provide — a message might be delivered more than once, so consumers must be idempotent (Part 5.5) rather than assuming exactly-once. |
 | **"Exactly-Once" Claims** | Some systems advertise exactly-once semantics, but in practice this usually means "effectively-once *if* your consumer logic is also idempotent" — never design as if duplicate delivery is impossible. |
 | **Dead-Letter Queues** | A holding area for messages that repeatedly fail processing, so they're not lost and not endlessly retried in a tight loop, and can be manually investigated. |
 | **Retry Queues** | A queue with a delay, used to retry failed processing after a backoff period rather than immediately. |
@@ -126,5 +126,7 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 | Monitoring | CloudWatch | Azure Monitor | Cloud Monitoring |
 
 **[DESIGN CHOICE]** No cloud provider is objectively "correct" for every team — the right choice usually comes down to existing team expertise, pricing negotiated at your organization's scale, and specific managed-service maturity you need.
+
+**Data residency is not optional for any of the above [REGULATORY — verify current text directly at rbi.org.in before citing]:** RBI's Storage of Payment System Data requirements (in force since 2018) mandate that the *entire* data relating to a payment system — end-to-end transaction details, payment-sensitive data, payment credentials, and the data within payment messages — be stored only on systems located in India, for every authorized Payment System Operator. This applies regardless of which row of the table above you pick: choosing "AWS" or "GCP" is not itself compliant or non-compliant, but choosing a *region outside India* to host any of this data is a direct violation, independent of which cloud provider it is. A PAPG's infrastructure-as-code (Part 10.2) should make the India-region constraint structural — e.g., enforced at the Terraform/account-policy level — rather than a convention individual engineers are trusted to remember.
 
 ---

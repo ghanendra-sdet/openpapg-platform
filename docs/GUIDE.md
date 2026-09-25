@@ -351,6 +351,10 @@ flowchart TD
 
 On settlement timing specifically: there is no longer a single rigid "T+1 for everyone" rule written into the Directions — the exact cycle is now a commercially negotiated term between the PA and each merchant, provided the terms are fair and transparent. What *is* fixed is a floor: crediting merchant funds no later than **T+1 banking day** is a merchant's contractual right that a PA cannot negotiate away.
 
+**Two more obligations that come with the PA authorization itself, beyond escrow and net worth [REGULATORY — verify current text directly at rbi.org.in before citing]:**
+1. **A designated grievance/nodal officer.** A PA must appoint an officer responsible for customer and merchant grievance handling and regulatory queries, publish that officer's contact details, and maintain a defined escalation matrix — a support inbox with no formal ownership or escalation path doesn't satisfy this.
+2. **Outsourcing risk management.** When a PA outsources technology or operational functions to a third-party vendor (cloud hosting, a KYC-verification vendor, a customer-support provider), RBI's outsourcing guidelines still apply — the PA remains accountable for that vendor's data security and service quality; "our vendor made the mistake" isn't a compliance defense. This matters architecturally too: any third-party service a PAPG integrates (Part 9) inherits this same accountability chain, so vendor selection is a compliance decision, not purely a technical one.
+
 ## 3.3 Core Vocabulary, Defined Four Ways Each
 
 | Term | Simple | Technical | Real Example | Where Used |
@@ -453,6 +457,19 @@ For each of the following, this guide answers: **what happened → why → what 
 - **Merchant sees:** Webhook `payment.failed`.
 - **QA verifies:** No ledger entry was created for a failed payment; the specific decline reason is preserved for support/debugging.
 
+### Card Authentication Succeeds, Authorization Fails
+- **What/why:** A card payment where the customer *does* complete 3D Secure/AFA correctly (Part 7.5) — proving they really are the cardholder — but the issuer then declines the actual authorization anyway (insufficient funds, a risk hold on the account, an exceeded limit). This is a genuinely different failure from "Failed Payment" above, and this guide's own state machine (Part 5.2) was specifically restructured to be able to represent it as a distinct path, not collapsed into one generic `FAILED`.
+- **Business explanation:** proving *who you are* and the bank agreeing to *release money* are two separate questions, answered by two separate systems (the issuer's ACS for authentication, the issuer's core authorization system for the actual funds decision) — passing the first doesn't guarantee the second.
+- **Technical flow:** `INITIATED → AUTHENTICATION_PENDING → AUTHORIZATION_PENDING → FAILED`. The transition into `AUTHORIZATION_PENDING` only happens *because* authentication succeeded — a payment that never even reaches this state failed at a different, earlier step (Part 5.3's matrix shows both paths explicitly).
+- **API flow:** the client sees the same `POST /v1/payments` → status-polling pattern as any other payment (Part 18); nothing about the request shape differs. The distinguishing signal is entirely in the final `status` value and its accompanying decline reason.
+- **State transitions:** see above — this is precisely why `AUTHENTICATION_PENDING` and `AUTHORIZATION_PENDING` need to be two states, not one.
+- **Money movement:** none. Authentication alone never holds or moves funds — only a successful *authorization* would have (and even then, only as a hold, not a movement, until capture).
+- **Ledger:** no entry — matches the "Failed Payment" rule that a failed payment produces no ledger record at all.
+- **Webhook:** `payment.failed`, with a decline reason that a well-built system can distinguish from an authentication-stage failure (e.g., `authorization_declined` vs. `authentication_failed`) — collapsing both into one generic `payment_failed` reason code throws away information a merchant's own support team genuinely needs.
+- **Customer sees:** "Your bank declined this payment" — not "please try verifying again," since re-attempting authentication won't fix a bank-side decline.
+- **Merchant sees:** the same `payment.failed` webhook as any other decline, but ideally with the reason distinguishing "customer failed verification" (a customer-side problem) from "bank declined" (not something the merchant or customer can immediately fix by retrying the same card).
+- **QA verifies:** a mocked issuer that approves authentication but declines authorization actually produces `AUTHENTICATION_PENDING → AUTHORIZATION_PENDING → FAILED`, not a state machine that jumps straight from `AUTHENTICATION_PENDING` to `FAILED` and silently loses the fact that authentication itself had succeeded.
+
 ### Pending Payment
 - **What/why:** The PAPG sent the request, but hasn't received a definitive answer yet — the bank is slow, or the network is congested.
 - **System should:** Mark `PENDING`, **never assume success or failure**, and actively poll or wait for a delayed callback to resolve it.
@@ -514,11 +531,17 @@ A payment isn't just "success or fail." It moves through a small number of well-
 
 ## 5.2 The Core States
 
+**A note on scope before the diagram:** the base machine below covers UPI/Net Banking (`PROCESSING`) and the general card flow (`AUTHORIZED`) at the level of detail most of this guide operates at. Part 7.5 goes one level deeper specifically for cards and introduces `AUTHENTICATION_PENDING`/`AUTHORIZATION_PENDING` as the 3DS-aware version of what this diagram shows as a single `INITIATED → AUTHORIZED` step — this section now reflects that same split, so the two parts of this guide agree with each other rather than one promising detail the other doesn't show.
+
 ```mermaid
 stateDiagram-v2
     [*] --> CREATED: Merchant creates an Order
     CREATED --> INITIATED: Customer starts paying
-    INITIATED --> AUTHORIZED: Card flow — bank approves, funds held
+    INITIATED --> AUTHENTICATION_PENDING: Card flow — 3DS/AFA challenge sent (Part 7.5)
+    AUTHENTICATION_PENDING --> AUTHORIZATION_PENDING: Authentication succeeds
+    AUTHENTICATION_PENDING --> FAILED: Authentication fails, or customer abandons the challenge
+    AUTHORIZATION_PENDING --> AUTHORIZED: Issuer approves, funds held
+    AUTHORIZATION_PENDING --> FAILED: Issuer declines authorization
     INITIATED --> PROCESSING: UPI/Net Banking flow — request sent to bank
     PROCESSING --> SUCCESS: Bank confirms debit
     PROCESSING --> FAILED: Bank declines
@@ -536,24 +559,45 @@ stateDiagram-v2
 
 <div class="diagram-block">
   <img src="assets/images/payment_state_machine_fsm_animated.svg" alt="Animated finite state machine diagram of payment status transitions" loading="lazy">
-  <p class="diagram-caption">The same state machine, animated.</p>
+  <p class="diagram-caption">The same state machine, animated. (Predates the `AUTHENTICATION_PENDING`/`AUTHORIZATION_PENDING` split above — treat the Mermaid diagram as current.)</p>
 </div>
+
+**Why this split matters, concretely (this is the exact scenario Part 4.3 walks through end to end):** without these two states, a card payment that fails 3DS authentication and one that passes authentication but gets declined by the issuer look identical from the outside — both just become `FAILED`. That's the wrong customer experience (one is "your bank blocked this," the other is "you didn't complete the verification step") and the wrong QA signal (they're different bugs if they happen unexpectedly). Every ❌ in the matrix below is still a scenario your automated tests should explicitly try to force and confirm the system rejects.
 
 ## 5.3 The State Transition Matrix
 
-| From \ To | CREATED | INITIATED | PROCESSING | AUTHORIZED | SUCCESS | FAILED | PENDING | REFUNDED |
-|---|---|---|---|---|---|---|---|---|
-| **CREATED** | — | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| **INITIATED** | ❌ | — | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **PROCESSING** | ❌ | ❌ | — | ❌ | ✅ | ✅ | ✅ | ❌ |
-| **AUTHORIZED** | ❌ | ❌ | ❌ | — | ✅ | ✅ | ❌ | ❌ |
-| **PENDING** | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | — | ❌ |
-| **SUCCESS** | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ | ✅ |
-| **FAILED** | ❌ | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ |
+| From \ To | CREATED | INITIATED | AUTH­ENTI­CATION_ PENDING | AUTH­ORI­ZATION_ PENDING | PROCESSING | AUTHORIZED | SUCCESS | FAILED | PENDING | REFUNDED |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **CREATED** | — | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **INITIATED** | ❌ | — | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **AUTHENTICATION_PENDING** | ❌ | ❌ | — | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+| **AUTHORIZATION_PENDING** | ❌ | ❌ | ❌ | — | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ |
+| **PROCESSING** | ❌ | ❌ | ❌ | ❌ | — | ❌ | ✅ | ✅ | ✅ | ❌ |
+| **AUTHORIZED** | ❌ | ❌ | ❌ | ❌ | ❌ | — | ✅ | ✅ | ❌ | ❌ |
+| **PENDING** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ | — | ❌ |
+| **SUCCESS** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ | ✅ |
+| **FAILED** | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | — | ❌ | ❌ |
 
 Every ❌ in this table is a scenario your automated tests should explicitly try to force — and confirm the system correctly *rejects* it — because in a financial system, an "impossible" state transition being silently allowed is exactly how money gets lost or duplicated.
 
-## 5.4 Idempotency, Race Conditions, and Concurrent Callbacks
+## 5.4 Every State, at a Glance
+
+| State | Terminal? | Retryable? | Has Money Actually Moved? | Webhook Fires? |
+|---|---|---|---|---|
+| `CREATED` | No | — | No | No |
+| `INITIATED` | No | Yes | No | No |
+| `AUTHENTICATION_PENDING` | No | No — customer must complete or abandon the challenge in front of them | No | No |
+| `AUTHORIZATION_PENDING` | No | No — waiting on the issuer's own response | No | No |
+| `PROCESSING` | No | No — waiting on the bank/network's own response | No | No |
+| `AUTHORIZED` | No | No | **Held, not moved** — the customer's funds are blocked but not yet captured | Yes — `payment.authorized` |
+| `PENDING` | No | N/A — this state itself represents "we don't know yet," not something to retry | Unknown until resolved — this is exactly why it can't be treated as either success or failure | No (until resolved) |
+| `SUCCESS` | Yes (for the payment itself — refunds branch off it) | No | **Yes** | Yes — `payment.success` |
+| `FAILED` | Yes | Yes — a *new* payment attempt, not a retry of this one | No | Yes — `payment.failed` |
+| `REFUNDED` | Yes | No | Yes — money moved back out | Yes — `payment.refunded` |
+| `PARTIALLY_REFUNDED` | No — more refunds can still follow | No | Yes — partially | Yes — `payment.refunded` |
+| `DISPUTED` | No — resolves to `WON`/`LOST` per Part 7.12 | No | Already moved; now contested | Yes — `payment.disputed` |
+
+## 5.5 Idempotency, Race Conditions, and Concurrent Callbacks
 
 **Idempotency** means: if the exact same request reaches the server more than once, the result is the same as if it had only happened once — no duplicate side effects.
 
@@ -633,6 +677,19 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 - **Functional requirements:** Support multiple document types; support both automated verification (e.g., PAN/GST format + government database lookups) and manual review fallback.
 - **QA scenarios:** Invalid document format rejected at upload; expired documents flagged; a merchant with an unresolved KYC flag cannot be activated regardless of other steps being complete.
 - **Security:** This is some of the most sensitive data in the whole platform — apply the strictest access controls and audit logging (see Part 12) to every read of KYC data.
+
+**KYC is the identity check. AML is the ongoing behavioral check — they are not the same module [REGULATORY — verify current text directly against RBI's KYC Master Direction and the Prevention of Money Laundering Act (PMLA), 2002 before citing]:** KYC answers "is this merchant who they claim to be, once, at onboarding." AML (Anti-Money Laundering) answers a different, continuous question: "does this merchant's *ongoing transaction behavior* look like it's being used to launder money," and it doesn't stop once onboarding is complete.
+
+| AML Concept | What It Actually Requires |
+|---|---|
+| **Risk-Based Customer Due Diligence (CDD)** | Classify merchants into risk categories (not a flat one-size-fits-all check) and calibrate how much scrutiny each category gets — a high-risk-category merchant genuinely needs deeper checks than a low-risk one. |
+| **Enhanced Due Diligence (EDD)** | Extra scrutiny for higher-risk merchants — larger transaction volumes, higher-risk business categories, or other flagged factors. |
+| **Beneficial Ownership** | Identifying the *real* human(s) who ultimately own/control a merchant entity, not just the entity's registered name — a shell company's registered director isn't necessarily who actually controls it. |
+| **Sanctions / PEP Screening** | Checking merchants (and, depending on scope, high-value transaction counterparties) against sanctions lists and Politically Exposed Person lists — a PAPG cannot simply not check this and claim it wasn't its job. |
+| **Ongoing Transaction Monitoring** | Watching for patterns that don't match a merchant's declared business profile (e.g., a small stated retail business suddenly processing volumes consistent with something else entirely). |
+| **STR (Suspicious Transaction Report)** | A formal report filed with the Director, FIU-IND (Financial Intelligence Unit – India), when a transaction pattern looks suspicious or when adequate CDD can't be completed for a customer — this is a *filing obligation*, not an internal decision the PAPG can simply resolve by closing the account quietly. |
+
+**Why this belongs in the architecture, not just the compliance team's policy binder:** ongoing transaction monitoring and STR triggers need to be wired into the same event stream the fraud/risk engine (Part 7.11) already consumes — AML and fraud detection look at overlapping signals (velocity, unusual patterns) for different legal reasons, and a PAPG that builds fraud detection without also routing AML-relevant signals to a compliance review queue has built half the required system.
 
 ## 7.3 User Management, Authentication, Authorization / RBAC
 
@@ -875,7 +932,7 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 | **API Gateway** | A single entry point that handles routing, authentication, and rate limiting before requests reach internal services **[TECHNICAL]**. |
 | **Authentication** | API keys (simple, common for server-to-server merchant integration) or OAuth 2.0 (more complex, better for delegated/third-party access). |
 | **Rate Limiting** | Capping how many requests a client can make in a time window, to protect the system from abuse or accidental overload. |
-| **Idempotency** | Covered in depth in Part 5.4. |
+| **Idempotency** | Covered in depth in Part 5.5. |
 | **Versioning** | Changing an API without breaking existing integrations — commonly via a version in the URL (`/v1/payments`) or a header. |
 | **Request Validation** | Rejecting malformed requests (wrong types, missing required fields, invalid enum values) before they reach business logic. |
 | **Response Standards** | Consistent success/error shapes across every endpoint, so client code can handle errors generically. |
@@ -906,7 +963,7 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 | **Write-Behind** | Writes go to the cache immediately and to the database asynchronously later — faster, but risks data loss if the cache fails before the write reaches the database; rarely appropriate for financial data. |
 | **TTL** | Time-To-Live — how long a cached value is considered valid before it must be refreshed. |
 | **Cache Invalidation** | Explicitly removing/updating a cached value when the underlying data changes (e.g., a merchant's fee configuration is updated). |
-| **Distributed Locks** | Using Redis (or similar) to ensure only one process across a whole cluster performs a given critical operation at a time (Part 5.4). |
+| **Distributed Locks** | Using Redis (or similar) to ensure only one process across a whole cluster performs a given critical operation at a time (Part 5.5). |
 | **What Should NOT Be Cached** | The current, authoritative status of a payment mid-flight. Caching a stale "PENDING" when the real status has already resolved to "SUCCESS" is a dangerous class of bug — always read the source of truth for anything about to trigger a financial action. |
 
 ## 9.6 Messaging & Event-Driven Architecture
@@ -919,7 +976,7 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 | **Consumer Groups** | Multiple instances of a service sharing the work of consuming a stream, each message processed by only one instance in the group. |
 | **Partitions** | How a topic/stream is split for parallelism — messages with the same key (e.g., the same transaction ID) typically go to the same partition to preserve their relative order. |
 | **Ordering** | Guaranteed only *within* a partition, not globally across an entire topic — a design detail that matters a lot for transaction event streams. |
-| **At-Least-Once Delivery** | The realistic guarantee most systems provide — a message might be delivered more than once, so consumers must be idempotent (Part 5.4) rather than assuming exactly-once. |
+| **At-Least-Once Delivery** | The realistic guarantee most systems provide — a message might be delivered more than once, so consumers must be idempotent (Part 5.5) rather than assuming exactly-once. |
 | **"Exactly-Once" Claims** | Some systems advertise exactly-once semantics, but in practice this usually means "effectively-once *if* your consumer logic is also idempotent" — never design as if duplicate delivery is impossible. |
 | **Dead-Letter Queues** | A holding area for messages that repeatedly fail processing, so they're not lost and not endlessly retried in a tight loop, and can be manually investigated. |
 | **Retry Queues** | A queue with a delay, used to retry failed processing after a backoff period rather than immediately. |
@@ -968,6 +1025,8 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 | Monitoring | CloudWatch | Azure Monitor | Cloud Monitoring |
 
 **[DESIGN CHOICE]** No cloud provider is objectively "correct" for every team — the right choice usually comes down to existing team expertise, pricing negotiated at your organization's scale, and specific managed-service maturity you need.
+
+**Data residency is not optional for any of the above [REGULATORY — verify current text directly at rbi.org.in before citing]:** RBI's Storage of Payment System Data requirements (in force since 2018) mandate that the *entire* data relating to a payment system — end-to-end transaction details, payment-sensitive data, payment credentials, and the data within payment messages — be stored only on systems located in India, for every authorized Payment System Operator. This applies regardless of which row of the table above you pick: choosing "AWS" or "GCP" is not itself compliant or non-compliant, but choosing a *region outside India* to host any of this data is a direct violation, independent of which cloud provider it is. A PAPG's infrastructure-as-code (Part 10.2) should make the India-region constraint structural — e.g., enforced at the Terraform/account-policy level — rather than a convention individual engineers are trusted to remember.
 
 ---
 
@@ -1118,6 +1177,23 @@ papg-automation/
 
 A typical e-commerce catalog app leaking data is bad. A PAPG platform has an additional category of risk: **direct, automatable financial loss.** A missed idempotency check isn't just a bug — it's a double charge. A missed authorization check isn't just a data leak — it's an unauthorized refund. This is why security in this guide isn't a separate "add-on" section; it's referenced throughout Parts 4, 5, 7, and 8 as well.
 
+## 12.3 The DPDP Act: India's Data-Privacy Law, Distinct From RBI's Rules
+
+Everything in 12.1 is about keeping data *secure* — encrypted, access-controlled, tokenized. **The DPDP Act (Digital Personal Data Protection Act, 2023) is a separate legal regime about what you're *allowed to do* with personal data in the first place**, and a PAPG handles a lot of personal data beyond just card numbers: names, phone numbers, addresses, KYC documents, transaction history **[REGULATORY — verify current text and effective dates directly at meity.gov.in before citing, as this framework's compliance timeline is still phasing in]**.
+
+| Concept | What It Means for a PAPG |
+|---|---|
+| **Data Fiduciary** | Any entity that decides *why* and *how* personal data is processed — a PAPG collecting customer/merchant personal data is a Data Fiduciary, not a passive processor, for the data it controls. |
+| **Data Principal** | The individual the data is about — a customer, a merchant's beneficial owner, an end user. |
+| **Consent + Notice** | Personal data collected on the basis of consent requires a plain-language notice at the point of collection, explaining what's collected, why, and how the person can exercise their rights — a formal requirement, not just a "good UX" nicety. |
+| **Purpose Limitation** | Data collected for one stated purpose (e.g., KYC verification) shouldn't be silently repurposed for another (e.g., marketing) without fresh consent. |
+| **Data Principal Rights** | Access, correction, and erasure of their own data — a PAPG's architecture needs an actual mechanism to fulfill these requests, not just a policy document promising them. |
+| **Breach Notification** | A personal data breach must be reported to the Data Protection Board of India, and affected individuals notified — with a defined notification window and real penalties attached (reported as high as ₹250 crore per breach in the Act's tiered penalty structure). |
+
+**Current status as of this guide's writing [REGULATORY — verify the live compliance timeline before treating any date here as still accurate]:** the Data Protection Board became operational once the DPDP Rules were notified, but the Act's own phase-in design means the substantive day-to-day obligations (consent flows, breach-reporting windows, data-principal-rights fulfillment) reach full compliance-enforceable status on a later date than the Board's own creation — **a PAPG should not assume "the Board exists" means "we're already fully in scope," nor assume the reverse** ("it's not fully in force yet" is not the same as "we can ignore it while building"). Treat this as an active compliance program to build now, timed against the actual phase-in schedule you verify directly.
+
+**How this differs from RBI's own data rules (Part 9.9):** RBI's data-localization requirement is about *where* payment data physically sits. DPDP is about *what you're allowed to do* with personal data regardless of where it sits. A PAPG needs to satisfy both, and they are not substitutes for each other — being fully RBI-compliant on storage location says nothing about whether your consent flow or breach-notification process satisfies DPDP.
+
 ---
 
 # PART 13 — Reliability, High Availability & Observability
@@ -1144,6 +1220,8 @@ A typical e-commerce catalog app leaking data is bad. A PAPG platform has an add
 **Realistic PAPG failure scenario applying these concepts:** the primary database region goes fully offline. A well-designed system fails over to a standby in a different region within its defined RTO, with data loss bounded by its defined RPO — and this entire sequence should be something the team has actually tested, not just documented on paper.
 
 **This isn't optional engineering nicety for a PA specifically [REGULATORY — verify current text directly at rbi.org.in before citing]:** business continuity planning and disaster recovery are explicit obligations under the RBI Payment Aggregator framework (Part 3.2, Part 30's matrix), not just good practice — an authorized PA is expected to maintain a board-approved BCP/DR policy and undergo periodic information-systems/cybersecurity audits, with results reportable to RBI. A PAPG's DR posture is therefore something an auditor can ask to see documented evidence of, not just something an SRE team privately maintains for its own operational comfort.
+
+**A separate, harder deadline sits on top of all this: CERT-In's 6-hour incident reporting mandate [REGULATORY — verify current text directly at cert-in.org.in before citing]:** issued under Section 70B of the Information Technology Act, 2000, CERT-In's directions require reporting certain categories of cybersecurity incidents **within 6 hours of noticing them** — not 6 business hours, and not "once the postmortem is done." The reportable-incident list explicitly includes incidents affecting digital payment systems, so this applies directly to a PAPG, separate from and in addition to any RBI-specific incident reporting. Practically, this means a PAPG's incident-response runbook (Part 13.2's observability feeds directly into this) needs a pre-built path to *file* a CERT-In report within the window — realizing at hour 5 that "we should probably tell someone" with no prepared process is itself a failure mode. Non-compliance carries real penalties (reported as up to one year's imprisonment and/or a ₹1 crore fine under Section 70B(7)), independent of any RBI action on the same incident.
 
 ## 13.2 Observability: How You Actually Know the System Is Healthy
 
@@ -1258,8 +1336,11 @@ Matched   Mismatch
 | **Missing Transaction** | The bank shows a transaction the internal system has no record of at all — a serious flag, potentially indicating a lost webhook (Part 8, scenario 7). |
 | **Duplicate Transaction** | The same transaction appears to have been recorded/settled more than once. |
 | **Settlement Mismatch** | The amount actually paid out doesn't match what was expected based on internal calculations. |
+| **Refund Mismatch** | Internal records show a refund as processed, but the bank's file shows the money never actually left (or vice versa) — easy to miss because it hides inside a transaction that otherwise "looks" reconciled on the original payment. |
+| **Fee Mismatch** | The MDR/fee actually deducted by the bank/network doesn't match what the PAPG's own fee-calculation logic (Part 16) expected — usually the first sign of a stale or incorrectly configured merchant fee rate. |
+| **GST Mismatch** | The tax amount charged on the PA's own fee doesn't match what was actually invoiced/remitted — a narrower, finance-specific case of a fee mismatch, but tracked separately since it has its own compliance and filing consequences distinct from the underlying MDR itself. |
 
-Every mismatch category above should have an automated detection rule and a defined resolution owner (usually a Finance Operations role) — an unreconciled mismatch left unresolved is, in effect, unexplained money.
+Every mismatch category above should have an automated detection rule and a defined resolution owner (usually a Finance Operations role) — an unreconciled mismatch left unresolved is, in effect, unexplained money. Note that **Refund, Fee, and GST mismatches specifically require reconciling against the *settlement* file, not just the original transaction file** — a payment can reconcile perfectly at the transaction level while still hiding a mismatch in what was actually deducted or paid out downstream, which is exactly why these three are tracked as distinct categories rather than folded into "Settlement Mismatch" generically.
 
 ---
 
@@ -1406,7 +1487,127 @@ Content-Type: application/json
 
 *Security considerations:* the API key must be scoped to a specific merchant; raw card details (for the `card` method variant) should never appear in this request body directly in a well-designed system — instead, a client-side tokenization step (Part 12) exchanges card details for a token first.
 
-The remaining endpoints (`GET /payments/{id}`, `POST /payments/{id}/refund`, `POST /webhooks`, `GET /settlements`, `GET /reconciliation`) follow the same documentation shape — purpose, request, response, headers, auth, idempotency where relevant, validation and error responses, HTTP status codes, retry behavior, and security notes — and map directly onto the modules described in Part 7.
+## 18.3 Two More Endpoints, Fully Specified
+
+**`POST /v1/payments/{id}/refund`**
+
+*Purpose:* Refund all or part of a successful payment.
+
+*Request headers:*
+```text
+Authorization: Bearer <api_key>
+Idempotency-Key: <client-generated unique string>
+Content-Type: application/json
+```
+
+*Request body [ILLUSTRATIVE]:*
+```json
+{
+  "amount": 50000,
+  "reason": "customer_return"
+}
+```
+*(`amount` is optional — omitting it means "refund the full remaining refundable amount." When present, it must not exceed that remaining amount — see Part 7.6's refund-math rule.)*
+
+*Success response (`201 Created`) [ILLUSTRATIVE]:*
+```json
+{
+  "id": "rfnd_m4n5o6",
+  "payment_id": "pay_x9y8z7",
+  "amount": 50000,
+  "status": "processing",
+  "created_at": "2026-01-16T09:15:00Z"
+}
+```
+
+*Validation error (`422 Unprocessable Entity`) [ILLUSTRATIVE]:*
+```json
+{
+  "error": {
+    "code": "REFUND_EXCEEDS_REMAINING_AMOUNT",
+    "description": "Refund amount exceeds the remaining refundable balance on this payment.",
+    "field": "amount"
+  }
+}
+```
+
+*Conflict error, attempting to refund a payment that isn't yet SUCCESS (`409 Conflict`) [ILLUSTRATIVE]:*
+```json
+{
+  "error": {
+    "code": "PAYMENT_NOT_REFUNDABLE",
+    "description": "Only payments in SUCCESS or PARTIALLY_REFUNDED status can be refunded."
+  }
+}
+```
+
+*Idempotency, retry, and security notes:* identical pattern to `POST /v1/payments` above — same `Idempotency-Key` header contract, same "retry safely with the same key" behavior, same rule that the API key must be scoped to the merchant that owns the original payment (a merchant can never refund another merchant's payment, enforced server-side regardless of what the UI shows).
+
+---
+
+**`POST /v1/payments/{id}/capture`**
+
+*Purpose:* Complete the second step of a card's authorize-then-capture flow (Part 4, Part 7.5), actually moving the funds that were held during authorization.
+
+*Request headers:* same `Authorization` + `Idempotency-Key` pattern as above.
+
+*Request body [ILLUSTRATIVE]:*
+```json
+{
+  "amount": 99900
+}
+```
+*(Supports capturing less than the authorized amount — a partial capture — but never more.)*
+
+*Success response (`200 OK`) [ILLUSTRATIVE]:*
+```json
+{
+  "id": "pay_x9y8z7",
+  "status": "success",
+  "captured_amount": 99900
+}
+```
+
+*Conflict error, capturing an already-expired authorization (`409 Conflict`) [ILLUSTRATIVE]:*
+```json
+{
+  "error": {
+    "code": "AUTHORIZATION_EXPIRED",
+    "description": "This payment's authorization window has expired and can no longer be captured. It has been auto-voided."
+  }
+}
+```
+
+*Business-logic note:* this is exactly the endpoint that makes Part 5's `AUTHORIZED → SUCCESS` transition happen — until this call succeeds, the customer's funds are *held*, not moved, which is why Part 25.4's test case ("authorization not captured within the allowed window → auto-voided") matters: a held authorization that's simply forgotten about is a real customer-facing problem, not a harmless no-op.
+
+## 18.4 A Webhook Payload, Concretely
+
+Part 7.7 describes webhook *behavior* (signing, retries, backoff). Here's the actual payload shape a merchant's endpoint receives for a `payment.success` event [ILLUSTRATIVE]:
+
+```json
+{
+  "event": "payment.success",
+  "event_id": "evt_p8q9r0",
+  "created_at": "2026-01-15T10:30:02Z",
+  "data": {
+    "payment_id": "pay_x9y8z7",
+    "order_id": "order_a1b2c3",
+    "amount": 99900,
+    "currency": "INR",
+    "method": "upi",
+    "status": "success"
+  }
+}
+```
+
+*Header the merchant uses to verify authenticity:*
+```text
+X-PAPG-Signature: <HMAC-SHA256 of the raw request body, using the merchant's webhook secret>
+```
+
+**Why `event_id` is a separate field from `payment_id`:** a merchant's own dedup logic (Part 9.6's "at-least-once delivery" principle) needs to key off `event_id`, not `payment_id` — the *same* payment can legitimately generate multiple different events over its lifetime (`payment.success`, then later `payment.refunded`), each with its own unique `event_id`, while sharing one `payment_id` throughout. Deduping by `payment_id` alone would incorrectly treat a genuine later event as a duplicate of an earlier one.
+
+The remaining endpoints (`GET /payments/{id}`, `GET /settlements`, `GET /reconciliation`) follow the same documentation shape and map directly onto the modules described in Part 7.
 
 ---
 
@@ -1975,10 +2176,16 @@ Every `[REGULATORY]`-labeled claim made across Parts 1–29 is collected here in
 | RTGS on ISO 20022 | RBI | High-value interbank transfers | RTGS has run on ISO 20022-formatted messaging since its 2013 system upgrade | Assuming RTGS integration requires a legacy proprietary format when it's actually been ISO 20022 for over a decade | 17.4 | rbi.org.in |
 | NEFT/retail-rail ISO 20022 migration | RBI | RBI-operated retail payment systems | A directed migration of RBI's own operated systems to ISO 20022 formatting | Building a bank-adapter data model too flat (a single narration string) to hold the structured fields the migration introduces | 17.4 | rbi.org.in |
 | Business continuity / DR obligations for PAs | RBI | Authorized Payment Aggregators | A board-approved BCP/DR policy and periodic information-systems/cybersecurity audit, reportable to RBI | Treating DR as a purely internal SRE concern with nothing an external auditor can ask to see evidence of | 13.1 | rbi.org.in |
+| Storage of Payment System Data (data localization) | RBI | All authorized Payment System Operators | Entire payment-system data (transaction details, payment-sensitive data, credentials) stored only on systems located in India | Choosing a non-India cloud region for any payment data, regardless of which provider | 9.9 | rbi.org.in |
+| Digital Personal Data Protection (DPDP) Act, 2023 | Data Protection Board of India (under MeitY) | Any Data Fiduciary processing personal data, including a PAPG | Consent + plain-language notice for consent-based processing, purpose limitation, data-principal rights (access/correction/erasure), breach notification to the Board and affected individuals | Treating RBI security compliance as automatically covering data-privacy obligations — they are separate regimes | 12.3 | meity.gov.in |
+| Grievance redressal / nodal officer requirement | RBI | Authorized Payment Aggregators | A designated, published officer for customer/merchant grievances, with a defined escalation matrix | A support inbox with no formally accountable owner or escalation path | 3.2 | rbi.org.in |
+| Outsourcing risk management | RBI | Authorized Payment Aggregators using third-party vendors | The PA remains accountable for a vendor's data security and service quality even when a function is outsourced | Treating a vendor's failure as the vendor's compliance problem rather than the PA's own | 3.2 | rbi.org.in |
+| RBI KYC Master Direction / PMLA AML obligations | RBI / FIU-IND | Payment Aggregators (merchant KYC), banks | Risk-based customer due diligence, beneficial-ownership identification, sanctions/PEP screening, ongoing transaction monitoring, STR filing to FIU-IND when required | Onboarding a merchant on identity checks alone with no ongoing monitoring, or failing to file a required STR | 7.2 | rbi.org.in |
+| CERT-In cybersecurity incident reporting | CERT-In (under the IT Act, 2000, Section 70B) | Service providers, intermediaries, body corporates — explicitly including digital payment systems | Mandatory reporting of defined cybersecurity incident categories within 6 hours of noticing them | Missing the 6-hour window because no pre-built reporting path exists — a separate, harder deadline than RBI's own incident processes | 13.1 | cert-in.org.in |
 
 ## 30.3 What's Deliberately Not in This Table
 
-This matrix covers what this guide actually researched and cited. It is **not** a complete regulatory-compliance checklist for launching a real PA — notably absent, and requiring dedicated legal/compliance research before any real launch: full KYC/AML/PMLA obligations, FEMA implications for any cross-border (PA-CB) flow, GST treatment of PA fees, IT Act / CERT-In incident-reporting obligations, and any state-specific or sector-specific rules for particular merchant categories. **[REGULATORY — this guide's coverage is a starting map, not a compliance sign-off]**.
+This matrix covers what this guide actually researched and cited. It is **not** a complete regulatory-compliance checklist for launching a real PA — notably absent, and requiring dedicated legal/compliance research before any real launch: the *full* depth of KYC/AML/PMLA obligations beyond the CDD/EDD/STR overview in Part 7.2, FEMA implications for any cross-border (PA-CB) flow, GST treatment of PA fees, and any state-specific or sector-specific rules for particular merchant categories. **[REGULATORY — this guide's coverage is a starting map, not a compliance sign-off]**.
 
 ---
 
