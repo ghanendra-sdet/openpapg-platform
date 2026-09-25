@@ -475,7 +475,13 @@
           localStorage.setItem('papg-guide-theme', next);
         }
       } catch (e) { /* localStorage unavailable - theme still applies for this page view */ }
-      applyTheme(next);
+      // Reload rather than flip the attribute in place: Mermaid diagrams
+      // render to static SVG with colors baked in at render time (see the
+      // mermaid.initialize() block below), so a diagram already on screen
+      // wouldn't pick up the new theme without being redrawn. A reload
+      // guarantees every diagram, plus everything else, is consistent with
+      // the new mode - re-reads the just-saved preference from the top.
+      location.reload();
     }
 
     // Ordered page list for Previous/Next navigation - built once from the
@@ -608,6 +614,66 @@
   <script src="https://cdn.jsdelivr.net/npm/docsify/lib/plugins/zoom-image.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/docsify-copy-code@3/dist/docsify-copy-code.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    // Mermaid renders every diagram to a static SVG with colors baked in at
+    // render time - it has no awareness of this page's CSS variables or its
+    // light/dark mode, and docsify-mermaid's own config hook only controls
+    // *which* elements get rendered (window.$docsify.mermaidConfig, passed
+    // straight into mermaid.run()), not their theme. The theme has to be
+    // set here, once, via mermaid.initialize(), before docsify-mermaid's
+    // plugin (loaded next) ever calls mermaid.run() for the first time.
+    // Reads the exact same custom properties every other themed element on
+    // this page uses, computed fresh (data-theme is already set by the
+    // applyTheme() call earlier in this document), so it can never drift
+    // out of sync with the rest of the page and does not need a second,
+    // separately-maintained color palette.
+    (function () {
+      var css = getComputedStyle(document.documentElement);
+      function v(name) { return css.getPropertyValue(name).trim(); }
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        securityLevel: 'loose',
+        themeVariables: {
+          background: v('--bg'),
+          primaryColor: v('--bg-alt'),
+          primaryTextColor: v('--text'),
+          primaryBorderColor: v('--border'),
+          secondaryColor: v('--bg-alt'),
+          tertiaryColor: v('--bg-alt'),
+          lineColor: v('--text-muted'),
+          textColor: v('--text'),
+          mainBkg: v('--bg-alt'),
+          nodeBorder: v('--border'),
+          clusterBkg: v('--bg-alt'),
+          clusterBorder: v('--border'),
+          edgeLabelBackground: v('--bg'),
+          // Sequence-diagram-specific (actors, lifelines, arrow labels,
+          // notes) - this is exactly what was rendering invisible: dark
+          // default text/lines with nothing behind them but a dark page.
+          actorBkg: v('--bg-alt'),
+          actorBorder: v('--border'),
+          actorTextColor: v('--text'),
+          actorLineColor: v('--text-muted'),
+          signalColor: v('--text'),
+          signalTextColor: v('--text'),
+          labelBoxBkgColor: v('--bg-alt'),
+          labelBoxBorderColor: v('--border'),
+          labelTextColor: v('--text'),
+          loopTextColor: v('--text'),
+          noteBkgColor: v('--bg-alt'),
+          noteTextColor: v('--text'),
+          noteBorderColor: v('--border'),
+          activationBkgColor: v('--bg-alt'),
+          activationBorderColor: v('--border'),
+          sequenceNumberColor: v('--text'),
+          // ER-diagram-specific (Part 21.3)
+          attributeBackgroundColorOdd: v('--bg'),
+          attributeBackgroundColorEven: v('--bg-alt'),
+        },
+      });
+    })();
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/docsify-mermaid@2/dist/docsify-mermaid.js"></script>
 </body>
 </html>
