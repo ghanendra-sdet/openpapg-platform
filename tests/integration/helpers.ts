@@ -9,12 +9,25 @@ import { generateApiKey } from '../../src/lib/apikey.js';
 
 export async function resetDatabase() {
   // Order matters - children before parents, to respect foreign keys.
+  // Genuine bug fixed here (found by actually running against a real
+  // Postgres for the first time, not caught by any unit test): this list
+  // was never updated as later phases added new models with FKs to
+  // Payment (riskAssessment, Phase 10) or added entirely new tables that
+  // just never got cleaned between tests at all (webhookConfig/
+  // webhookDelivery from Phase 4, reconciliationRun/mismatch from Phase
+  // 8) - every integration test in every file after Phase 10 was failing
+  // on its very first resetDatabase() call.
   await prisma.auditLog.deleteMany();
+  await prisma.riskAssessment.deleteMany();
+  await prisma.webhookDelivery.deleteMany();
+  await prisma.reconciliationMismatch.deleteMany();
+  await prisma.reconciliationRun.deleteMany();
   await prisma.paymentEvent.deleteMany();
   await prisma.ledgerEntry.deleteMany();
   await prisma.refund.deleteMany();
   await prisma.payment.deleteMany();
   await prisma.settlement.deleteMany();
+  await prisma.merchantWebhookConfig.deleteMany();
   await prisma.merchantApiKey.deleteMany();
   await prisma.merchantDocument.deleteMany();
   await prisma.merchantBankAccount.deleteMany();
@@ -41,16 +54,31 @@ export async function createOpsAdmin() {
 
 /**
  * Creates a fully ACTIVE merchant (documents verified) plus a live API
- * key, so payment-flow integration tests don't need to re-run the whole
- * Phase 2 onboarding dance every time. Uses the real service functions
- * (not raw Prisma writes) so it stays honest about what "ACTIVE" actually
- * requires per activation-rules.ts.
+ * key and its MERCHANT_ADMIN user, so payment-flow integration tests
+ * don't need to re-run the whole Phase 2 onboarding dance every time.
+ * Uses direct Prisma writes rather than the real onboardMerchant service
+ * for test speed - deliberately, not an oversight - but must still create
+ * every row the real onboarding flow would, or tests that expect a
+ * MERCHANT_ADMIN to exist for this merchant silently fail. (An earlier
+ * version of this helper forgot the User row entirely - found only once
+ * this ran against a real database and a settlement RBAC test threw
+ * "No User found".)
  */
 export async function createActiveMerchantWithApiKey() {
   const merchant = await prisma.merchant.create({
     data: {
       name: `Test Merchant ${Date.now()}`,
       panNumber: `TEST${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+    },
+  });
+
+  const suffix = `${Date.now()}${Math.floor(Math.random() * 10000)}`;
+  await prisma.user.create({
+    data: {
+      email: `merchant-admin-${suffix}@openpapg.test`,
+      passwordHash: await hashPassword('MerchantPass123!'),
+      role: 'MERCHANT_ADMIN',
+      merchantId: merchant.id,
     },
   });
 

@@ -1,13 +1,20 @@
-// Requires a live Postgres - see README.md's "Running Locally" section.
+// Requires a live Postgres AND Redis - see README.md's "Running Locally".
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
-import { resetDatabase } from './helpers.js';
+import { resetDatabase, resetRedis } from './helpers.js';
 
 const app = createApp();
 
 beforeEach(async () => {
   await resetDatabase();
+  // This file predates Phase 10's Redis-backed login rate limiter and was
+  // never updated to reset it between tests - found only once this ran
+  // sequentially (Phase 12's fileParallelism fix) against a real Redis:
+  // a prior test file's own rate-limit test (which deliberately fires 11
+  // login requests) left the counter primed, so every login attempt here
+  // came back 429 instead of the expected 200/401.
+  await resetRedis();
 });
 
 describe('POST /auth/login', () => {
