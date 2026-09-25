@@ -63,6 +63,7 @@
     .sidebar {
       background: var(--sidebar-bg);
       border-right: 1px solid var(--border);
+      color: var(--text-muted);
     }
 
     .sidebar ul li a {
@@ -79,6 +80,45 @@
       font-size: 0.82rem;
       text-transform: uppercase;
       letter-spacing: 0.04em;
+    }
+
+    /* Search box (docsify's search plugin ships almost no CSS of its own -
+       it otherwise renders as an unstyled, always-white input regardless
+       of theme). */
+    .search {
+      margin-bottom: 1rem;
+    }
+    .search input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+    }
+    .search input::placeholder {
+      color: var(--text-muted);
+    }
+    .search .results-panel {
+      background: var(--bg-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .search .matching-post {
+      border-bottom: 1px solid var(--border);
+    }
+    .search .matching-post a {
+      color: var(--text);
+    }
+    .search .matching-post p {
+      color: var(--text-muted);
+    }
+    .search .empty {
+      color: var(--text-muted);
+    }
+    .search h2 {
+      color: var(--text);
+    }
+    .search a.clear-button {
+      color: var(--text-muted);
     }
 
     .markdown-section {
@@ -139,6 +179,33 @@
     .markdown-section table th,
     .markdown-section table td {
       border-color: var(--border);
+    }
+
+    /* docsify's default theme (vue.css) hardcodes several colors that only
+       work on a white background - it ships no dark-mode awareness at all,
+       so these must be overridden explicitly rather than relying on the
+       --text/--bg variables alone:
+       - tr:nth-child(2n) sets a hardcoded #f8f8f8 zebra-stripe background,
+         which made light theme text unreadable against it in dark mode
+       - strong (bold text - used constantly throughout this guide) is
+         hardcoded to a dark navy, invisible on a dark background
+       - pre>code (fenced code block text) is hardcoded to a dark gray,
+         also invisible on a dark background
+       - em (italic) is hardcoded to a mid-gray that isn't theme-aware */
+    .markdown-section tr:nth-child(2n) {
+      background: var(--bg-alt);
+    }
+    .markdown-section strong {
+      color: var(--text);
+    }
+    .markdown-section pre > code {
+      color: var(--text);
+    }
+    .markdown-section em {
+      color: var(--text-muted);
+    }
+    .markdown-section h5, .markdown-section h6 {
+      color: var(--text);
     }
 
     .markdown-section blockquote {
@@ -351,27 +418,50 @@
   </style>
 </head>
 <body>
-  <button id="theme-toggle" onclick="toggleTheme()">🌓 Theme</button>
+  <button id="theme-toggle" onclick="toggleTheme()">🖥️ System</button>
   <div id="app"></div>
 
   <script>
-    // Apply any saved theme preference before docsify paints, to avoid a flash.
-    (function () {
+    // Three explicit modes: 'system' (default - follows the OS, no saved
+    // preference at all), 'light', 'dark'. Cycling always passes back
+    // through 'system' so a user who's overridden it can get back to the
+    // OS default without having to clear site data manually.
+    function getSavedMode() {
       try {
         var saved = localStorage.getItem('papg-guide-theme');
-        if (saved === 'dark' || saved === 'light') {
-          document.documentElement.setAttribute('data-theme', saved);
-        }
-      } catch (e) { /* localStorage unavailable - fall back to OS preference */ }
-    })();
+        return (saved === 'dark' || saved === 'light') ? saved : 'system';
+      } catch (e) {
+        return 'system';
+      }
+    }
+
+    function applyTheme(mode) {
+      if (mode === 'light' || mode === 'dark') {
+        document.documentElement.setAttribute('data-theme', mode);
+      } else {
+        document.documentElement.removeAttribute('data-theme'); // 'system' - let the OS decide via prefers-color-scheme
+      }
+      var btn = document.getElementById('theme-toggle');
+      if (btn) {
+        var labels = { system: '🖥️ System', light: '☀️ Light', dark: '🌙 Dark' };
+        btn.textContent = labels[mode];
+      }
+    }
+
+    // Apply the saved (or default system) preference before docsify paints, to avoid a flash.
+    applyTheme(getSavedMode());
 
     function toggleTheme() {
-      var current = document.documentElement.getAttribute('data-theme');
-      var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-      var effectiveCurrent = current || (prefersDark ? 'dark' : 'light');
-      var next = effectiveCurrent === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      try { localStorage.setItem('papg-guide-theme', next); } catch (e) {}
+      var order = ['system', 'light', 'dark'];
+      var next = order[(order.indexOf(getSavedMode()) + 1) % order.length];
+      try {
+        if (next === 'system') {
+          localStorage.removeItem('papg-guide-theme');
+        } else {
+          localStorage.setItem('papg-guide-theme', next);
+        }
+      } catch (e) { /* localStorage unavailable - theme still applies for this page view */ }
+      applyTheme(next);
     }
 
     // Ordered page list for Previous/Next navigation - built once from the
