@@ -181,6 +181,74 @@ Don't confuse **TPAP** (above, UPI-specific) with **TSP (Token Service Provider)
 
 A PAPG platform doesn't operate a TSP itself in almost any realistic scenario — it *calls* a card network's TSP as part of implementing tokenization (Part 12), the same way it calls NPCI's switch for UPI rather than building its own national payment network.
 
+## 2.5 Putting It All Together: The Ecosystem as a Layered Stack
+
+Sections 2.1–2.4 introduced RBI/NPCI, the rails, the participants, and PSP Banks/TPAPs one at a time. Stack them and one clean mental model falls out: Indian digital payments is built as **four layers**, each with a distinct technical or regulatory job — similar in spirit to how networking has physical, transport, and application layers. Nobody skips a layer; a consumer app can no more talk directly to NPCI than a browser can skip TCP and talk directly to fiber-optic cable.
+
+```mermaid
+flowchart TD
+    subgraph L4["Layer 4 — Consumer Interface (TPAPs)"]
+        direction LR
+        TPAP["Google Pay / PhonePe / Amazon Pay — UI/UX, fraud patterns, rewards"]
+    end
+    subgraph L3["Layer 3 — Enablers & Middleware (PA / PG)"]
+        direction LR
+        PAPG["Razorpay / Cashfree / Pine Labs / OpenPAPG — one API instead of 50 bank integrations"]
+    end
+    subgraph L2["Layer 2 — Sponsoring & Custody (PSP Banks)"]
+        direction LR
+        PSP["HDFC / ICICI / Axis / Yes Bank — holds the account, validates, routes to NPCI"]
+    end
+    subgraph L1["Layer 1 — Core Infrastructure Rail (Clearing & Settlement)"]
+        direction LR
+        RAIL["RBI + NPCI — UPI / IMPS / NEFT / NACH switches. The plumbing. No consumer touches this directly."]
+    end
+
+    L4 --> L3 --> L2 --> L1
+```
+
+| Layer | Who's here | What it actually does | Classification |
+|---|---|---|---|
+| **1 — Core Infrastructure Rail** | RBI, NPCI | Operates the central clearing switches — UPI, IMPS, NEFT, NACH. Moves the actual money and sets the rules. No consumer interacts with this layer directly; it's the underlying plumbing. | **[REGULATORY]** |
+| **2 — Sponsoring & Custody** | Licensed commercial banks acting as **PSP Banks** (e.g., HDFC Bank, ICICI Bank, Axis Bank, Yes Bank) | A fintech app cannot touch Layer 1's clearing rails directly — it needs a licensed bank to sponsor it onto the network. The PSP Bank holds the actual accounts, validates transactions, and routes data down into NPCI. | **[INDUSTRY]** — real bank names given as illustrative examples of the *role*, not an endorsement or current partnership list; verify who actually sponsors whom before citing specifics |
+| **3 — Enablers & Middleware** | Payment Aggregators / Gateways (e.g., Razorpay, Cashfree, Pine Labs — and where OpenPAPG itself would sit) | Translates dozens of separate bank/network integrations into one simple API. A merchant wanting UPI, cards, net banking, and e-NACH all at once integrates one PA/PG instead of connecting to 50 banks individually — see Part 3's PG vs PA distinction for what's actually happening inside this layer. | **[INDUSTRY]** |
+| **4 — Consumer Interface** | TPAPs (e.g., Google Pay, PhonePe, Amazon Pay) — see Part 2.4 | The hyper-competitive front-end consumers actually download and use. Focuses entirely on UI/UX, customer acquisition, fraud detection patterns, and value-added features (rewards, bill pay, expense tracking) — captures customer intent and passes the payment payload down to Layer 2. | **[INDUSTRY]** |
+
+> **Where does OpenPAPG sit?** Squarely in **Layer 3**. It is not a bank (Layer 2) and does not need to be a TPAP (Layer 4) — it integrates *with* Layer 2 (PSP Banks) below it and is integrated *by* merchants and, indirectly, Layer 4 apps above it. This is the same conclusion Part 2.4 already reached from the UPI-specific angle; this section is the general version of it.
+
+### Worked Example: Scanning a QR Code, Layer by Layer
+
+A customer opens PhonePe (Layer 4) and scans a merchant's QR code to pay ₹500.
+
+```mermaid
+sequenceDiagram
+    actor C as Customer
+    participant L4 as Layer 4: PhonePe (TPAP)
+    participant L2 as Layer 2: Yes Bank (PSP Bank)
+    participant L1 as Layer 1: NPCI (Core Rail)
+    participant Issuer as Customer's Issuing Bank
+
+    C->>L4: Scans QR, confirms ₹500
+    L4->>L4: Packages payment intent, signs with device fingerprint
+    L4->>L2: Forwards signed payload
+    L2->>L2: Verifies the customer's UPI handle (VPA)
+    L2->>L1: Forwards the debit instruction
+    L1->>Issuer: Routes to the customer's actual bank
+    Issuer-->>L1: Debits ₹500, returns success + UTR
+    L1-->>L2: Success token travels back up
+    L2-->>L4: Confirms to the TPAP
+    L4-->>C: "Payment Successful" shown in-app
+```
+
+1. **Layer 4 (PhonePe/TPAP)** captures the scan, reads the amount, packages the payment intent, and signs it with the device fingerprint.
+2. It pushes this payload down to **Layer 2 (its sponsoring PSP Bank)**.
+3. **Layer 2** verifies the customer's UPI handle and forwards the debit instruction to **Layer 1 (NPCI)**.
+4. **Layer 1** routes the request to the customer's actual issuing bank, which debits the funds; a success token (with a UTR — Part 2.2) travels back up the exact same chain to the customer's screen.
+
+Notice this is the same event Part 1.2's tea-stall QR example and Part 4's full lifecycle already walk through — this section just makes the **layer boundaries** explicit, which matters most when you're deciding, as a builder, which layer your own product actually belongs in (see the OpenPAPG callout above).
+
+**[INDUSTRY]** — Every company name in this section (bank or TPAP) is a real, illustrative example of who typically occupies that role today, not a regulatory requirement or a claim about current partnerships. Company presence and partnerships in this market change; verify current specifics before citing them anywhere that matters.
+
 ---
 
 # PART 3 — PAPG Fundamentals: Payment Gateway vs. Payment Aggregator, and Everything Around Them
