@@ -37,4 +37,21 @@ Combine load testing with observability (Part 17): correlate the exact moment la
 
 **[INDUSTRY]** JMeter is a long-standing, widely used open-source tool for this kind of load testing; k6 and Locust are common modern alternatives, particularly popular with teams that prefer writing test scenarios as code.
 
+## 14.4 Worked Example: Reading a Stress Test's Results to Find the Real Bottleneck [ILLUSTRATIVE]
+
+Section 14.3 describes *what to do* when stress-testing toward a target. Here's what the actual output looks like, and how to read it — a stress test ramping the payment-initiation service from 100 to 600 TPS in steps:
+
+| TPS | P50 Latency | P99 Latency | Error Rate | DB Connection Pool Usage |
+|---|---|---|---|---|
+| 100 | 45ms | 120ms | 0.0% | 12% |
+| 200 | 48ms | 135ms | 0.0% | 24% |
+| 300 | 52ms | 160ms | 0.0% | 38% |
+| 400 | 61ms | 310ms | 0.1% | 71% |
+| 500 | 89ms | 1,450ms | 2.3% | 98% |
+| 600 | 210ms | timeout | 18.7% | 100% |
+
+**How to actually read this table, not just glance at the last row:** P50 latency stays boring and flat from 100–400 TPS — the median request barely notices the load increasing. **P99 latency is where the story is** — it's already climbing steadily by 400 TPS (310ms, nearly triple the 100-TPS figure) while P50 still looks fine, and it's the *DB Connection Pool Usage* column that explains why: the pool crosses 70% utilization at exactly the TPS where P99 starts visibly bending, and it saturates completely at 500–600 TPS, exactly where the error rate stops being a rounding error and becomes a real production incident.
+
+**The actual conclusion this table supports:** this system's real, current capacity ceiling is **somewhere around 400–450 TPS**, not 600 — and the bottleneck is specifically the database connection pool, not CPU, not the network, not a downstream bank adapter (Part 9.2). The fix that follows from *this specific diagnosis* is increasing the connection pool size (or reducing per-request connection hold time) — a fix that would do nothing for a bottleneck that was actually CPU-bound, which is exactly why Part 14.3's advice to correlate the failure point against multiple resource metrics simultaneously matters more than just knowing the TPS number where things broke.
+
 ---

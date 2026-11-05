@@ -41,6 +41,22 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 
 **Why this belongs in the architecture, not just the compliance team's policy binder:** ongoing transaction monitoring and STR triggers need to be wired into the same event stream the fraud/risk engine (Part 7.11) already consumes — AML and fraud detection look at overlapping signals (velocity, unusual patterns) for different legal reasons, and a PAPG that builds fraud detection without also routing AML-relevant signals to a compliance review queue has built half the required system.
 
+**Worked example: a realistic onboarding rejection, traced through both modules [ILLUSTRATIVE]** — "Bright Traders Pvt Ltd" applies to onboard as a merchant, submitting a PAN, a GST certificate, and a cancelled cheque for its settlement bank account.
+
+```mermaid
+flowchart TD
+    A["Application submitted:<br/>PAN + GST + bank proof"] --> B{"7.1: Format valid?<br/>PAN/GST regex checks"}
+    B -->|No| R1["Rejected immediately —<br/>never reaches KYC review"]
+    B -->|Yes| C{"7.2: Government database lookup —<br/>does the PAN's registered name<br/>match the GST certificate's name?"}
+    C -->|Mismatch| D["Flagged for manual KYC review,<br/>not auto-rejected"]
+    C -->|Match| E{"7.2: Beneficial ownership check —<br/>who actually controls this entity?"}
+    D --> E
+    E -->|Clean| F["Merchant status: ACTIVE"]
+    E -->|Sanctions/PEP hit| R2["Rejected — compliance-driven,<br/>not a data-quality issue"]
+```
+
+In this scenario, Bright Traders' PAN-registered name is "Bright Traders Private Limited" but its submitted GST certificate reads "Bright Trader's Pvt. Ltd." — close enough for a human to recognize instantly, but a mismatch for an exact-string automated check. **This is exactly why 7.2 specifies both an automated check *and* a manual review fallback**, not automated verification alone: an automated-only pipeline would either incorrectly reject a legitimate business over a punctuation difference, or — worse, if built too permissively to avoid that — incorrectly treat "close enough" as "verified" and weaken the check for everyone. The manual review queue this mismatch falls into is the same queue Part 7.1's monitoring metric ("documents pending review") is tracking — a queue that grows unboundedly is a sign either the automated matching is too strict (generating false mismatches) or onboarding volume has outgrown the reviewer headcount, and those two root causes call for different fixes.
+
 ## 7.3 User Management, Authentication, Authorization / RBAC
 
 - **Purpose:** Control who can log in and what they're allowed to do — both merchant-side users and internal PAPG staff.
@@ -323,6 +339,19 @@ flowchart TD
 
 - **Purpose:** Give merchants and internal teams visibility — transaction reports, settlement reports, tax-relevant statements.
 - **Functional requirements:** Support date-range filtering, export (CSV/PDF), and role-based access to sensitive fields.
+- **The report types a merchant actually asks for, concretely:**
+
+| Report | Answers | Typical Consumer |
+|---|---|---|
+| **Transaction Report** | "Every payment attempt in this date range, with its final status" | Merchant finance team, reconciling against their own sales records |
+| **Settlement Report** | "What did I actually receive, and what was deducted to get there" (Part 16.2's gross/fee/net breakdown) | Merchant finance team, matching against their bank statement |
+| **GST/Tax Invoice Report** | "What GST did the PA charge on its own fees, so I can claim input tax credit" — a separate document from the settlement report, since it concerns the *fee's* tax treatment, not the underlying transaction | Merchant's accounting/compliance function |
+| **Chargeback/Dispute Report** | "Which of my transactions are currently disputed, and at what stage" (Part 7.12) | Merchant operations, deciding where to focus evidence-gathering effort |
+| **Refund Report** | "Every refund issued in this period, against which original transaction" | Merchant finance team, reconciling returns |
+
+**Why the GST/Tax Invoice Report can't just be folded into the Settlement Report:** the settlement report answers "how much money moved and why." The GST report answers a narrower, filing-relevant question — exactly how much tax was charged on the PA's *own* fee — and a merchant's accounting team needs it in a shape their tax filing software or CA can consume directly, not buried as one column inside a much larger settlement export. This is the same distinction Part 15.3 draws between a generic "Settlement Mismatch" and the narrower "GST Mismatch" category tracked separately.
+
+- **QA scenarios:** A report's date-range filter is inclusive of both boundary timestamps and correctly handles the timezone-boundary edge case from Part 8, scenario 17 (Part 25.12); an export containing sensitive fields (full bank account numbers, unmasked card BINs) respects the same RBAC tier (Part 7.3) as the underlying dashboard view, not a looser one just because it's a file download.
 
 ## 7.14 Notifications, Configuration, Admin Console, Merchant Dashboard, Operations Dashboard, Audit Logs
 
@@ -332,5 +361,25 @@ These supporting modules are described together since their patterns are similar
 - **Admin Console / Operations Dashboard:** Internal tooling for support and operations staff — must enforce RBAC (7.3) strictly, since this is where the highest-privilege actions (manual refund, merchant suspension) happen.
 - **Merchant Dashboard:** The merchant-facing UI — see Part 19 for detailed screen-by-screen design.
 - **Audit Logs:** An immutable record of *who did what, when* — every manual refund, every merchant status change, every settings edit. Essential for both security investigations and regulatory audits.
+
+**What an audit log entry actually needs to contain [ILLUSTRATIVE]** — "log everything" is not a design; a usable audit trail needs a consistent shape every entry follows:
+
+```json
+{
+  "audit_id": "aud_7x2k9m",
+  "actor_id": "user_support_442",
+  "actor_role": "support_agent",
+  "action": "payment.manual_refund_issued",
+  "target_type": "payment",
+  "target_id": "pay_x9y8z7",
+  "before": { "status": "success" },
+  "after": { "status": "refunded", "refund_id": "rfnd_m4n5o6" },
+  "reason": "Customer reported item not delivered - ticket #8821",
+  "ip_address": "203.0.113.42",
+  "occurred_at": "2026-01-20T14:12:03Z"
+}
+```
+
+**Why `before`/`after` and a mandatory `reason` field matter, specifically:** an audit log that only records "refund issued" without the prior state can't answer "was this action even allowed from that starting state" after the fact — exactly the kind of question a security investigation or an RBI audit (Part 13.1) asks. A `reason` field that's optional in the schema will, in practice, end up empty on the entries an investigator most needs explained; making it mandatory at the API level (reject the action if it's missing) is a cheap way to guarantee the audit trail is actually useful later, not just technically present.
 
 ---

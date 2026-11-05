@@ -70,4 +70,34 @@ flowchart TD
 
 **[INDUSTRY]** For a payments system specifically, canary deployment is generally preferred over an instant full cutover, because it limits the "blast radius" of any bug that slips through testing to a small fraction of real transactions rather than all of them.
 
+## 10.3 A Canary Rollout, by the Actual Numbers [ILLUSTRATIVE]
+
+"Canary deployment" as a one-line definition doesn't show what actually makes it safer. Here's a realistic rollout of a change to the payment-initiation service, with the numbers that make the safety argument concrete:
+
+| Stage | Traffic to New Version | Duration | Automatic Gate to Proceed |
+|---|---|---|---|
+| **Canary** | 5% | 15 minutes | Error rate on the new version stays within a defined tolerance of the old version's baseline error rate (Part 13.2) — not zero errors, since some baseline failure rate is normal, but no meaningful *increase* |
+| **Partial rollout** | 25% | 30 minutes | Same gate, now with enough volume to catch a rarer bug that 5% traffic might have missed entirely |
+| **Majority rollout** | 75% | 30 minutes | Same gate, plus a check that P99 latency (Part 14.1) hasn't regressed |
+| **Full rollout** | 100% | — | All gates passed at every prior stage |
+
+**What "automatic gate" actually prevents:** suppose the new version has a subtle bug that fails 1 in 200 UPI payments specifically (a rate low enough to look like normal background noise in a small sample). At 5% traffic, this shows up as a barely-detectable blip. At 25% traffic — four times the sample size — the same underlying bug produces four times the absolute number of failures, which is exactly why the gate re-checks at every stage rather than only once at the start: **the statistical confidence to detect a subtle-but-real regression is a function of how much traffic has actually gone through the new version, not just how long it's been running.**
+
+**Why this beats an instant 100% cutover for this specific domain:** if that same 1-in-200 bug shipped straight to 100% of traffic, roughly 0.5% of *all* payments during the incident window would fail — for a payments system processing real money, that's a meaningfully different blast radius than the same bug caught and rolled back at 5% traffic, where at most 0.25% of *that 5%* (i.e., 0.0125% of total traffic) was ever exposed.
+
+## 10.4 Making the Data-Residency Rule Structural, Not a Convention [ILLUSTRATIVE]
+
+Part 9.9 argued that RBI's India-data-residency requirement should be enforced at the infrastructure-as-code level, not left as something individual engineers are trusted to remember. Concretely, that means a policy check that runs as part of the CI/CD pipeline above (specifically inside the "Security Scan" stage from 10.1's diagram) and *fails the build* if it detects a resource being provisioned outside an approved region:
+
+```text
+policy "deny-non-india-region" {
+  resource_types = ["database_instance", "object_storage_bucket", "compute_instance"]
+  rule: region MUST be in ["ap-south-1", "<approved India region 2>"]
+  on_violation: FAIL_BUILD  # not just WARN — a warning that's routinely ignored
+                              # provides no real enforcement at all
+}
+```
+
+**Why `FAIL_BUILD` and not `WARN`:** a warning is only as effective as the discipline of whoever reads the build log — exactly the "convention individual engineers are trusted to remember" failure mode this policy exists to remove. A failed build is something nobody can accidentally ship past, regardless of how rushed the deploy is — which is the entire point of moving a regulatory constraint (Part 9.9, Part 30) out of a wiki page and into something the pipeline itself refuses to violate.
+
 ---

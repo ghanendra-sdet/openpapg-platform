@@ -106,6 +106,29 @@ Every part of this guide is really just zooming into different pieces of this on
 | **RBI** | Reserve Bank of India — India's central bank and the top financial regulator. |
 | **Payment Processor** | The technology system (often *is* the PG/PA) that executes and tracks a transaction from start to finish. |
 
+## 1.6 The Paise Invariant: Why Money Is Never Stored as a Decimal
+
+Section 1.2 described a payment as "a number going down here, a number going up there." Before this guide uses that idea to build anything, one detail about *how* that number is stored has to be settled — because the obvious way most programming languages represent decimal numbers turns out to be unsafe for money, for a concrete, reproducible reason, not a theoretical one.
+
+**[TECHNICAL] Try this in almost any programming language's console — JavaScript, Python, Java's `double`, it doesn't matter which:**
+```text
+> 0.1 + 0.2
+0.30000000000000004
+```
+That's not a bug specific to one language. It's how binary floating-point numbers (the IEEE 754 standard nearly every language uses for decimals) work. Computers store numbers in binary, and just like ⅓ has no exact, finite decimal representation, most decimal fractions — including something as simple as 0.1 — have no exact, finite *binary* representation. The computer silently stores the closest approximation it can, and that tiny error is now sitting inside every calculation that touches the value.
+
+**Why "tiny" is not "harmless" in a payments system:** a rounding error of a fraction of a paisa is invisible in one transaction. Sum it across millions of transactions a day, across fee calculations, splits, and refunds, and a PAPG's own books quietly stop balancing against the bank's — for a root cause that can take days to trace back to a data type, because nothing in the code looks obviously wrong.
+
+**The rule this guide uses everywhere, starting now:** every monetary amount is stored as an **integer count of the smallest currency unit** — paise for INR (₹1 = 100 paise), cents for USD — never as a float, a double, or a string parsed back into either for arithmetic. ₹999.00 is stored and computed as the integer `99900`. This single rule is why Part 18's API examples show `"amount": 99900` instead of `"amount": 999.00`, and why Part 21's schema defines every amount column as `amount_paise BIGINT`, never `DECIMAL` or `FLOAT`.
+
+| Wrong | Right | Why |
+|---|---|---|
+| `amount: 999.00` stored/computed as a float | `amount_paise: 99900` stored/computed as an integer | Floats accumulate rounding error across repeated arithmetic; integers don't. |
+| Calculating a 2% fee as `amount * 0.02` in floating point | Calculating in integer paise, then applying one defined, tested rounding rule (e.g., round-half-up) at the final step | The *rounding rule* needs to be one explicit, tested piece of logic — not whatever a float happens to do by default. |
+| Storing an amount as a display string and parsing it back for math | Computing exclusively in integer paise; formatting to a decimal string only at the moment of display | Parsing back and forth between string and float reintroduces the same precision problem at every conversion. |
+
+This is the first of several invariants this guide treats as non-negotiable for any real financial system, alongside the ledger's append-only rule (Part 21.2) and the state machine's transition rules (Part 5.3). Get any one of these three wrong, and the system can pass every test that doesn't specifically target the invariant — right up until it silently loses track of real money in production.
+
 ---
 
 # PART 2 — The Indian Payment Ecosystem
@@ -153,7 +176,7 @@ The single most important distinction in this whole table: **PG is a technical r
 
 <div class="diagram-block">
   <img src="assets/images/fintech_7_participants_ecosystem_animated.svg" alt="Animated diagram of the payment ecosystem participants - customer, merchant, PG, PA, network, issuer, acquirer" loading="lazy">
-  <p class="diagram-caption">The participants from the table above, shown as one connected flow.</p>
+  <p class="diagram-caption">The participants from the table above, shown as one connected flow. <a href="assets/images/fintech_7_participants_ecosystem_animated.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
 
 ## 2.4 The Hidden Layer Inside UPI: PSP Banks, TPAPs, and TSPs
@@ -195,6 +218,12 @@ Don't confuse **TPAP** (above, UPI-specific) with **TSP (Token Service Provider)
 | **TSP (Token Service Provider)** | The certified vault operator that generates and manages the mapping between a real card number (PAN) and its tokenized replacement, on behalf of a card network. | Each major card network runs or certifies its own TSP infrastructure (e.g., network tokenization services operated by Visa and Mastercard respectively) **[INDUSTRY — verify current certified TSP list per network]** |
 
 A PAPG platform doesn't operate a TSP itself in almost any realistic scenario — it *calls* a card network's TSP as part of implementing tokenization (Part 12), the same way it calls NPCI's switch for UPI rather than building its own national payment network.
+
+### The 30% Market-Share Cap on TPAPs — a Rule Aimed Squarely at Section 2.4's Duopoly
+
+**[REGULATORY — verify the current deadline directly at npci.org.in before citing, as it has already been pushed back twice]** NPCI first proposed, in November 2020, that no single TPAP should be allowed to carry more than 30% of *overall UPI transaction volume* (measured as a rolling three-month average) — a direct response to the concentration risk of just one or two apps carrying most of the country's real-time payment traffic. The original compliance deadline was 31 December 2022. It has since been extended twice — first to December 2024, then again to **31 December 2026** — because the two largest TPAPs (Google Pay and PhonePe) together have continued to carry a combined share reported above 85% of UPI volume, and neither has been able to shrink toward the 30% ceiling on the original timeline.
+
+**Why this matters for a PAPG's own risk thinking, not just as ecosystem trivia:** a rule that keeps getting extended is a live signal, not settled history — if it is ever actually enforced, an over-30% TPAP would have to stop onboarding new customers, which would visibly reshape which consumer apps carry the transaction volume a merchant-side PAPG receives. A PAPG's own routing/orchestration logic (Part 3.3's definition of Payment Orchestration) that assumes "customers mostly arrive via one or two dominant apps" is implicitly betting against this rule ever taking effect — worth knowing that's a live bet, not a fixed fact of the ecosystem.
 
 ## 2.5 Putting It All Together: The Ecosystem as a Layered Stack
 
@@ -270,14 +299,29 @@ Part 2.2 introduced the rails at a glance. Here they are again, compared on the 
 
 | Rail | Settlement Type | Typical Limit | Operating Hours | Reference Number |
 |---|---|---|---|---|
-| **UPI** | Real-time, per-transaction ("push") | ₹1 lakh/day for most person-to-person payments; higher category-specific ceilings exist (up to ₹2 lakh for capital markets/insurance, ₹5 lakh for IPO/RBI Retail Direct subscriptions), and a separately raised daily ceiling applies to verified merchant categories | 24×7×365 | A 12-digit UPI transaction reference number |
+| **UPI** | Real-time, per-transaction ("push") | ₹1 lakh/day for most person-to-person payments; for verified merchant (P2M) categories such as insurance, capital markets, travel, collections, and government e-marketplace transactions, NPCI's September 2025 revision raised the per-transaction cap to ₹5 lakh and the daily aggregate to ₹10 lakh | 24×7×365 | A 12-digit UPI transaction reference number |
 | **IMPS** | Real-time, per-transaction | Commonly capped around ₹5 lakh per transaction — but set per bank/channel, not uniformly by NPCI | 24×7×365 (designed as an always-on rail from the start) | A UTR-style reference number, returned immediately |
 | **NEFT** | Batch — 48 half-hourly settlement batches per day | No RBI-mandated minimum or maximum; the remitting bank may still apply its own cap | 24×7×365 since December 2019 (the old "bank hours only" restriction no longer applies) | A UTR (Unique Transaction Reference) |
 | **RTGS** | Real-time, *gross* — each transaction settled individually, never netted with others | ₹2 lakh minimum, no maximum | 24×7×365 since December 2020 | A UTR |
 
 **Why this distinction matters for a PAPG's bank-adapter layer (Part 9.2):** NEFT's batch model means a legitimately successful transfer can sit in a "pending" state for up to ~30 minutes waiting for the next batch — treating that as a failure and auto-retrying would risk creating a duplicate transfer. RTGS and IMPS, by contrast, settle individually and near-instantly, so a payment stuck "pending" for more than a few seconds on those rails is a genuine signal something needs investigating, not just "wait for the next batch."
 
-**MDR and the RuPay/UPI carve-out [REGULATORY — this specific area is actively evolving; verify the current position directly at rbi.org.in before citing]:** RuPay debit cards and UPI transactions have carried a mandatory **zero Merchant Discount Rate (MDR)** since 1 January 2020, under Section 10A of the Payment and Settlement Systems Act, 2007 — a merchant pays nothing to the PA/bank for accepting these specific instruments, which is a significant part of why UPI adoption grew as fast as it did. Visa and Mastercard, as private international networks, are not covered by that carve-out — a PAPG charges (and itself pays upstream) real MDR on Visa/Mastercard transactions, commonly in the 0.4%–0.9% range for debit cards and meaningfully higher for credit cards, entirely separate from the zero-MDR UPI/RuPay-debit flow. **This is a live policy area, not settled history** — proposals to reintroduce a small MDR on larger UPI merchant transactions have been publicly discussed and reported. A PAPG's fee-calculation module (Part 16) should never hardcode "UPI = permanently zero fee" as an architectural assumption — MDR-by-instrument-type belongs in merchant-configurable data that can change when the regulation does, not in application logic.
+**MDR and the RuPay/UPI carve-out — now a resolved framework, not just a carve-out [REGULATORY — verify the current position directly at rbi.org.in / financialservices.gov.in before citing, as figures and exemption thresholds could still be revised by future circular]:** RuPay debit cards and UPI person-to-person transactions have carried a mandatory **zero Merchant Discount Rate (MDR)** since 1 January 2020, under Section 10A of the Payment and Settlement Systems Act, 2007. Visa and Mastercard, as private international networks, were never covered by that carve-out — a PAPG charges (and itself pays upstream) real MDR on Visa/Mastercard transactions, commonly in the 0.4%–0.9% range for debit cards and meaningfully higher for credit cards.
+
+**What changed:** for years this guide flagged "proposals to reintroduce MDR on UPI" as a live, unresolved policy question. It no longer is one. The Ministry of Finance's **UPI Merchant Discount Rate (MDR) Framework, 2026** takes effect **15 October 2026** and applies a real, non-zero MDR to a defined slice of UPI person-to-merchant (P2M) traffic:
+
+| Category | MDR Treatment (effective 15 Oct 2026) |
+|---|---|
+| All person-to-person (P2P) UPI payments | Remain permanently free, at any amount |
+| P2M payments up to ₹2,000 | Remain free |
+| P2M payments above ₹2,000, general merchants | 0.4% MDR, capped at ₹300 per transaction for amounts ≥ ₹75,000 |
+| P2M payments above ₹2,000, essential sectors (railways, telecom, agricultural inputs, among others) | A flat ₹5 MDR instead of the 0.4% rate |
+| Small merchants with monthly UPI QR receipts under ₹1 lakh | Remain exempt regardless of individual transaction size |
+| UPI Mandates / AutoPay (recurring debits, Part 7.5) | Remain outside MDR entirely |
+
+Consumers are not charged under this framework either way — banks have been explicitly directed not to pass the MDR through to customers, and UPI apps are barred from layering their own platform fees on top. 5% of total MDR collected is earmarked for a dedicated fund aimed at expanding UPI acceptance among small merchants.
+
+**Why this vindicates, rather than just updates, this guide's original architectural advice:** the advice below was written *before* this framework existed, specifically to warn against hardcoding "UPI = permanently zero fee." That warning has now been directly borne out — a PAPG's fee-calculation module (Part 16) should never hardcode any instrument's MDR as a permanent constant in application logic. MDR-by-instrument-type, including thresholds like the ₹2,000 free tier and the ₹75,000 fee cap above, belongs in merchant-configurable, date-versioned data that can change when the regulation does — exactly the failure mode this framework's real-world arrival just turned from "theoretical" into "the thing that actually happened."
 
 **Card scheme differences beyond MDR [INDUSTRY — verify current specifics against each network's own published documentation before citing]:** RuPay, Visa, and Mastercard aren't interchangeable "card networks" with only a fee difference between them:
 
@@ -369,6 +413,14 @@ flowchart TD
 | **PA-P (Physical)** | POS terminals and other physical card/QR acceptance devices |
 | **PA-CB (Cross-Border)** | Aggregating inward/outward cross-border payments |
 
+**The transition deadline has already passed — this is no longer a future date to plan around [REGULATORY — verify current enforcement status directly at rbi.org.in before citing]:** existing non-bank entities operating as PAs when the 2025 Directions took effect were required to *apply* for authorization by **31 December 2025**. Any entity that missed that application deadline was required to wind down its PA business entirely by **28 February 2026**. Both dates are now in the past as of this guide's most recent update — meaning, concretely, that any non-bank PA still operating in India today has either already secured RBI authorization (or has an application genuinely pending from before the cutoff) or is operating outside the framework. Banks themselves are exempt from this specific authorization requirement, since they're already licensed and supervised as banks — but they still must comply with the Directions' operational norms (escrow handling, grievance redressal, and the rest of this section) exactly as a non-bank PA would.
+
+**How "net worth" is actually computed, not just the headline number [REGULATORY — verify current computation rules directly at rbi.org.in before citing]:** the ₹15 crore / ₹25 crore figures above aren't just a bank-balance check — the Directions specify *how* net worth must be calculated, under the Companies Act and applicable accounting standards, and the mechanics matter for anyone actually trying to qualify:
+- **Compulsorily convertible preference shares (CCPS)** count toward net worth — a PA can raise capital this way and have it count.
+- **Deferred tax assets (DTA) are explicitly excluded** from the calculation — a PA cannot inflate its qualifying net worth using an accounting asset that doesn't represent real, deployable capital.
+
+This tightens what actually counts as "real" capital backing a PA's risk — a company with an impressive balance-sheet net worth on paper that leans heavily on deferred tax assets may still fall short of the regulatory figure once the DTA exclusion is applied.
+
 On settlement timing specifically: there is no longer a single rigid "T+1 for everyone" rule written into the Directions — the exact cycle is now a commercially negotiated term between the PA and each merchant, provided the terms are fair and transparent. What *is* fixed is a floor: crediting merchant funds no later than **T+1 banking day** is a merchant's contractual right that a PA cannot negotiate away.
 
 **Two more obligations that come with the PA authorization itself, beyond escrow and net worth [REGULATORY — verify current text directly at rbi.org.in before citing]:**
@@ -401,6 +453,24 @@ On settlement timing specifically: there is no longer a single rigid "T+1 for ev
 <div class="callout-title">⚠ Common Misconception</div>
 <p><strong>Refund ≠ Reversal.</strong> A refund undoes a <em>completed</em> payment — the money genuinely moved, and now some or all of it is moving back. A reversal cancels something that <em>never fully completed</em> in the first place, like voiding a card authorization before it was captured. They look similar to a customer ("I'm not being charged"), but they're structurally different events with different ledger treatment (Part 21) — a reversal that never moved money produces no ledger entry to undo; a refund always does.</p>
 </div>
+
+### Worked Example: A Sub-Merchant Split on a Marketplace [ILLUSTRATIVE]
+
+Section 3.3's vocabulary table defines "sub-merchant" in one line. Here's what that actually does to one payment, end to end — this is the scenario every marketplace-style platform (not just a literal e-commerce marketplace; a food-delivery app splitting between the platform and the restaurant is the same shape) has to get right.
+
+A customer buys a ₹2,000 jacket from "Aarav's Denim Co.," a small seller operating *through* a larger marketplace platform, "MartPay" — which itself is onboarded as OpenPAPG's direct merchant, with Aarav's Denim Co. onboarded underneath it as a sub-merchant.
+
+```mermaid
+flowchart TD
+    Customer["Customer pays ₹2,000"] --> Nodal["Nodal / Escrow Account<br/>(Part 3.2)"]
+    Nodal -->|"Marketplace commission: ₹200 (10%)"| MartPay["MartPay's Own Revenue<br/>(parent merchant)"]
+    Nodal -->|"PA's own MDR: ₹40 (2%, illustrative)"| PA_Revenue["OpenPAPG's Revenue Account"]
+    Nodal -->|"Remaining net: ₹1,760"| SubMerchant["Aarav's Denim Co.<br/>(sub-merchant)'s Bank Account"]
+```
+
+**Why this can't just be "settle ₹2,000 to MartPay and let MartPay pay Aarav separately":** that shape would mean MartPay is now itself acting as a payment intermediary for Aarav's money — the exact "who's actually holding customer funds, under what license" question Part 3.1's Golden Rule exists to force an answer to. A PAPG that supports marketplace splitting needs its ledger (Part 21) to record **three** separate ledger entries for this one payment — the marketplace commission, the PA's own MDR, and the sub-merchant's net payout — each tagged to a different account, not one lump "settled to MartPay" entry that leaves Aarav's actual entitlement to be worked out later outside the ledger.
+
+**What this means for settlement (Part 24) specifically:** Aarav's Denim Co. needs its *own* settlement report showing ₹1,760 net for this order, independently of MartPay's own settlement report showing its ₹200 commission — two different parties, two different bank accounts, two different settlement records, from one customer payment. A design that can only settle to the parent merchant and not to individually identifiable sub-merchants isn't marketplace-capable yet, no matter how correct its non-marketplace payment flow is.
 
 ---
 
@@ -444,7 +514,7 @@ Merchant sees the money in their real bank account
 
 <div class="diagram-block">
   <img src="assets/images/pg_e2e_sequence_and_state_machine.svg" alt="Animated end-to-end payment sequence and state diagram" loading="lazy">
-  <p class="diagram-caption">The same chain as an animated sequence flow, paired with the state machine from Part 5.</p>
+  <p class="diagram-caption">The same chain as an animated sequence flow, paired with the state machine from Part 5. <a href="assets/images/pg_e2e_sequence_and_state_machine.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
 
 <div class="callout callout-misconception">
@@ -477,6 +547,18 @@ flowchart LR
 ```
 
 **Why this distinction matters architecturally:** a system that only tracks message flow (API responses, webhook delivery) has no way to independently catch the scenario where the money moved but the message didn't arrive, or the message said success but the money never actually settled. That independent check is reconciliation's entire job (Part 15) — reconciliation exists *specifically because* message flow and money flow can drift apart, and something has to compare them against each other rather than trusting either one alone.
+
+**Worked example: the same gap, with real clock times [ILLUSTRATIVE]** — a customer pays ₹4,500 for a phone case via UPI at checkout:
+
+| Clock Time | Message Flow Event | Money Flow Event |
+|---|---|---|
+| 6:42:03 PM | Customer taps "Pay ₹4,500" | — (nothing has moved yet) |
+| 6:42:04 PM | `payment.initiated` recorded | — |
+| 6:42:06 PM | Customer approves the UPI collect request in their banking app | Customer's issuing bank debits ₹4,500 internally |
+| 6:42:07 PM | NPCI's success response reaches OpenPAPG; `payment.success` webhook fires; merchant ships the order | ₹4,500 is now sitting in OpenPAPG's nodal account (Part 3.2) — not yet the merchant's own account |
+| Next business day, ~11:00 AM | Merchant's dashboard (Part 19.1) shows the settlement batch as processed | ₹4,410 net (after MDR) actually lands in the merchant's own bank account |
+
+The **message** confirming this payment took about 4 seconds end to end — fast enough that the customer never notices the gap exists. The **money**, by contrast, took roughly 16 hours to actually become spendable in the merchant's own account. Both timelines are "correct" and nothing went wrong in either — this is simply what Part 3.2's escrow/nodal-account design and this section's message-vs-money distinction look like on a real clock, not just as an abstract diagram. A support agent telling a merchant "the payment succeeded" 4 seconds after checkout is telling the truth about the *message*; a merchant asking "is the money actually in my account yet" 4 seconds later is asking a genuinely different question, with a genuinely different, later answer.
 
 ## 4.2 Step-by-Step, Explained
 
@@ -525,6 +607,17 @@ For each of the following, this guide answers: **what happened → why → what 
 - **Customer sees:** "Your bank declined this payment" — not "please try verifying again," since re-attempting authentication won't fix a bank-side decline.
 - **Merchant sees:** the same `payment.failed` webhook as any other decline, but ideally with the reason distinguishing "customer failed verification" (a customer-side problem) from "bank declined" (not something the merchant or customer can immediately fix by retrying the same card).
 - **QA verifies:** a mocked issuer that approves authentication but declines authorization actually produces `AUTHENTICATION_PENDING → AUTHORIZATION_PENDING → FAILED`, not a state machine that jumps straight from `AUTHENTICATION_PENDING` to `FAILED` and silently loses the fact that authentication itself had succeeded.
+
+### Authorization Succeeds but Is Never Captured
+- **What/why:** A card payment reaches `AUTHORIZED` — the issuer approved it and held the funds — but the merchant never calls the capture endpoint (Part 18.3) at all, or calls it after the authorization's validity window has already closed. This is a genuinely different failure from either scenario above: authentication succeeded *and* authorization succeeded — the money was never declined by anyone. It just sat there, held, until time ran out.
+- **Business explanation:** an authorization is a temporary hold, not a transfer — issuers only agree to keep it in place for a bounded window (commonly a matter of days, and set by the card network's own rules rather than the PAPG). If nobody captures it in time, the issuer releases the hold unilaterally, on its own schedule, whether or not the PAPG's own systems noticed.
+- **Technical flow:** `AUTHORIZED → FAILED`, triggered not by a merchant action or a customer action but by a scheduled job noticing the authorization's expiry window has closed (Part 5.4 lists `AUTHORIZED` as "Held, not moved" for exactly this reason).
+- **Money movement:** none, start to finish — this is precisely why it resolves to `FAILED` rather than needing a refund: a refund undoes money that moved (Part 3.3); here, none ever did.
+- **Ledger:** no entry — matching the "no ledger entry for a non-money-moving outcome" pattern already established for `FAILED` and for the authentication-vs-authorization scenario above.
+- **Webhook:** `payment.failed`, with a decline reason distinct from either an authentication failure or an issuer decline (e.g., `authorization_expired`) — a merchant's own operations team needs to be able to tell "the bank said no" apart from "we simply forgot to capture this in time," since only the second one is the merchant's own process failing, not the customer's bank.
+- **Customer sees:** typically nothing new at all — from the customer's side, the hold on their card simply disappears when their bank releases it, often with no explicit notification. This is exactly why a merchant-side process that reliably captures on time matters: a customer who placed an order, saw it "authorized," and then watched the hold vanish with no shipment and no explanation has a legitimately confusing experience, even though no money was ever actually taken.
+- **Merchant sees:** the same `payment.failed`-shaped webhook as any other terminal failure, but arriving on the PAPG's own schedule (when the expiry job runs), not in response to anything the merchant did — a merchant dashboard (Part 19.1) that doesn't clearly label this as "authorization expired, uncaptured" rather than a generic failure will generate confused support tickets asking why a payment that looked fine suddenly failed with no customer action involved.
+- **QA verifies:** exactly Part 25.4's test case — an authorization is created, deliberately left uncaptured past its configured validity window, and the system auto-voids it to `FAILED` on its own, without needing any external trigger; the held funds are confirmed released on the issuer's side (in a real integration) or the mock issuer's equivalent signal (in a test double).
 
 ### Pending Payment
 - **What/why:** The PAPG sent the request, but hasn't received a definitive answer yet — the bank is slow, or the network is congested.
@@ -620,7 +713,7 @@ stateDiagram-v2
 
 <div class="diagram-block">
   <img src="assets/images/payment_state_machine_fsm_animated.svg" alt="Animated finite state machine diagram of payment status transitions" loading="lazy">
-  <p class="diagram-caption">The same state machine, animated. (Predates the `AUTHENTICATION_PENDING`/`AUTHORIZATION_PENDING` split above — treat the Mermaid diagram as current.)</p>
+  <p class="diagram-caption">The same state machine, animated. (Predates the `AUTHENTICATION_PENDING`/`AUTHORIZATION_PENDING` split above — treat the Mermaid diagram as current.) <a href="assets/images/payment_state_machine_fsm_animated.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
 
 **Why this split matters, concretely (this is the exact scenario Part 4.3 walks through end to end):** without these two states, a card payment that fails 3DS authentication and one that passes authentication but gets declined by the issuer look identical from the outside — both just become `FAILED`. That's the wrong customer experience (one is "your bank blocked this," the other is "you didn't complete the verification step") and the wrong QA signal (they're different bugs if they happen unexpectedly). Every ❌ in the matrix below is still a scenario your automated tests should explicitly try to force and confirm the system rejects.
@@ -691,6 +784,36 @@ The client did the only safe thing it could do — retry, since it genuinely cou
 
 **Concurrent callbacks** — the same underlying problem, specifically when a payment network sends the "final" notification more than once (common, since most networks guarantee at-least-once delivery, not exactly-once). The fix is the same: check "have I already processed this transaction ID to a terminal state?" before applying any update.
 
+## 5.6 A Worked Trace: Two Protections, Two Different Jobs, One Payment
+
+Sections 5.3 and 5.5 introduced the state matrix and idempotency separately. Here's both mechanisms firing on the *same* real-feeling payment, back to back, to show they're catching two genuinely different failure modes — not two overlapping copies of the same protection.
+
+`pay_k5m8p2`, ₹1,299, UPI. The customer's screen doesn't visibly respond after their first tap, so they tap "Pay" again two seconds later. Separately, NPCI's own at-least-once delivery guarantee (Part 9.6) means the eventual success callback reaches OpenPAPG twice.
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    participant Client as Merchant Checkout
+    participant API as Payment API
+    participant NPCI
+
+    Customer->>Client: Taps "Pay ₹1,299"
+    Client->>API: POST /payments (Idempotency-Key: ik_9f2a)
+    API->>API: Create pay_k5m8p2: CREATED → INITIATED → PROCESSING
+    API-->>Client: 201 Created (screen doesn't visibly update in time)
+    Customer->>Client: Taps "Pay" again, 2s later
+    Client->>API: POST /payments (same Idempotency-Key: ik_9f2a)
+    API->>API: Key already seen — return existing pay_k5m8p2, PROCESSING
+    Note over API: Protection #1 (Part 5.5): duplicate CLIENT REQUEST<br/>caught before a second payment record could exist.
+    NPCI->>API: Webhook: pay_k5m8p2 SUCCESS
+    API->>API: PROCESSING → SUCCESS is legal (Part 5.3) — apply it, write ledger, notify merchant
+    NPCI->>API: Same webhook again (at-least-once delivery)
+    API->>API: pay_k5m8p2 already SUCCESS — SUCCESS has no transition back to itself
+    Note over API: Protection #2 (Part 5.3): duplicate NETWORK CALLBACK<br/>caught because the matrix has no legal SUCCESS → SUCCESS path.
+```
+
+Notice these two protections intervene at two different moments, against two different threats: the idempotency key stops a second *payment record* from ever being created, before the state machine even gets involved a second time. The transition matrix stops a second *state change* from being applied to a record that already reached a terminal state, regardless of how the duplicate arrived. Removing either one reopens a different hole — skip the idempotency check and the customer's second tap becomes a second, real ₹1,299 charge; skip the matrix check (or allow `SUCCESS → SUCCESS` as a silent no-op that still re-runs side effects) and the duplicate NPCI callback risks a second ledger credit and a second merchant webhook for money that only actually moved once.
+
 ---
 
 # PART 6 — Product Requirements: Turning Business Needs Into a Buildable Spec
@@ -728,6 +851,33 @@ The client did the only safe thing it could do — retry, since it genuinely cou
 
 Requirements for Payment Status, Settlement, Reconciliation, Reports, and Dashboard follow the same shape — user story, checkable acceptance criteria, and relevant NFRs — and are expanded further in Parts 4, 9, 15, and 24.
 
+## 6.3 Worked Example: One Requirement, Traced Through Every Document Layer
+
+Section 6.1's table names five document types as if they're independent artifacts. In a real project they're not — each one narrows the previous one, and losing track of that chain is exactly how a developer ends up building the wrong thing correctly. Here's one real requirement, followed from the vaguest business statement down to the exact test that proves it's done.
+
+| Layer | What It Actually Says |
+|---|---|
+| **BRD** | "Customers who return a physical product should get their money back without needing to contact support, and Finance needs this to never allow a refund larger than what was actually collected." |
+| **PRD** | "Merchants can issue a full or partial refund on any successful payment, directly from the transaction detail screen, with the remaining refundable amount always visible before they confirm." |
+| **FRD** | `POST /v1/payments/{id}/refund` accepts an optional `amount` (Part 18.3); if omitted, refunds the full remaining balance; if present, must not exceed `original_amount − sum(previous_refunds)`; returns `422 REFUND_EXCEEDS_REMAINING_AMOUNT` otherwise (Part 7.6). |
+| **Acceptance Criteria** | Two partial refunds that together equal the original amount leave the transaction `PARTIALLY_REFUNDED` until the sum reaches the full amount, then `REFUNDED` — never silently allowed past 100%. |
+| **Test Case (Part 25.6)** | "Two partial refunds summing to the full amount → transaction correctly shows fully refunded." |
+
+**Why tracing this chain matters more than writing any one layer well:** the BRD's business language ("never allow a refund larger than what was collected") is the actual *reason* the FRD's specific inequality (`amount ≤ original_amount − sum(previous_refunds)`) exists. A developer who only ever sees the FRD line, with no visibility into the BRD it traces back to, can "correctly" implement a slightly different inequality (e.g., checking against the *original* amount instead of the *remaining* amount) that passes a shallow read of the ticket while violating the actual business rule the moment a second partial refund is attempted. Requirements traceability — keeping this chain visible, not just the final FRD line — is what lets a reviewer catch that kind of drift before it ships, not after Finance notices the books don't balance.
+
+## 6.4 What Belongs in an NFR That Beginners Usually Skip
+
+Section 6.1 defines NFRs as "how well the system must perform." In practice, four categories of non-functional requirement get missed most often on a first pass at spec'ing a payment feature, precisely because none of them show up if you only think about the happy-path user story:
+
+| NFR Category | Easy-to-Miss Example for a Payment Feature | Where This Guide Covers the "Why" |
+|---|---|---|
+| **Idempotency** | "Retrying this endpoint with the same key must never create a second side effect" — often assumed rather than written down as an explicit, testable requirement | Part 5.5 |
+| **Auditability** | "Every manual refund issued by an internal support agent must be attributable to that specific agent, permanently" — easy to forget until a compliance audit asks for it | Part 7.14, Part 12 |
+| **Data residency** | "This data must never be written to a database instance outside India" — a requirement that has nothing to do with what the feature *does* and everything to do with where it's allowed to run | Part 9.9 |
+| **Backward compatibility** | "This API change must not break a merchant integration that hasn't updated its client code yet" — a requirement about the *absence* of a visible change, which is easy to leave unstated because there's nothing to demo | Part 9.3 |
+
+A PRD or FRD that only specifies what a feature does, with none of the above, is describing a demo — not a production requirement for a system that moves real money.
+
 ---
 
 # PART 7 — Complete Product Module Breakdown
@@ -750,7 +900,7 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 
 <div class="diagram-block">
   <img src="assets/images/merchant_management_lifecycle_and_mdr_animated.svg" alt="Animated merchant onboarding lifecycle and MDR fee flow diagram" loading="lazy">
-  <p class="diagram-caption">The merchant lifecycle from application through activation, and where the fee (MDR) is applied.</p>
+  <p class="diagram-caption">The merchant lifecycle from application through activation, and where the fee (MDR) is applied. <a href="assets/images/merchant_management_lifecycle_and_mdr_animated.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
 
 ## 7.2 KYC (Know Your Customer / Business)
@@ -772,6 +922,22 @@ Below, every module a real PAPG platform needs is described with: purpose, prima
 | **STR (Suspicious Transaction Report)** | A formal report filed with the Director, FIU-IND (Financial Intelligence Unit – India), when a transaction pattern looks suspicious or when adequate CDD can't be completed for a customer — this is a *filing obligation*, not an internal decision the PAPG can simply resolve by closing the account quietly. |
 
 **Why this belongs in the architecture, not just the compliance team's policy binder:** ongoing transaction monitoring and STR triggers need to be wired into the same event stream the fraud/risk engine (Part 7.11) already consumes — AML and fraud detection look at overlapping signals (velocity, unusual patterns) for different legal reasons, and a PAPG that builds fraud detection without also routing AML-relevant signals to a compliance review queue has built half the required system.
+
+**Worked example: a realistic onboarding rejection, traced through both modules [ILLUSTRATIVE]** — "Bright Traders Pvt Ltd" applies to onboard as a merchant, submitting a PAN, a GST certificate, and a cancelled cheque for its settlement bank account.
+
+```mermaid
+flowchart TD
+    A["Application submitted:<br/>PAN + GST + bank proof"] --> B{"7.1: Format valid?<br/>PAN/GST regex checks"}
+    B -->|No| R1["Rejected immediately —<br/>never reaches KYC review"]
+    B -->|Yes| C{"7.2: Government database lookup —<br/>does the PAN's registered name<br/>match the GST certificate's name?"}
+    C -->|Mismatch| D["Flagged for manual KYC review,<br/>not auto-rejected"]
+    C -->|Match| E{"7.2: Beneficial ownership check —<br/>who actually controls this entity?"}
+    D --> E
+    E -->|Clean| F["Merchant status: ACTIVE"]
+    E -->|Sanctions/PEP hit| R2["Rejected — compliance-driven,<br/>not a data-quality issue"]
+```
+
+In this scenario, Bright Traders' PAN-registered name is "Bright Traders Private Limited" but its submitted GST certificate reads "Bright Trader's Pvt. Ltd." — close enough for a human to recognize instantly, but a mismatch for an exact-string automated check. **This is exactly why 7.2 specifies both an automated check *and* a manual review fallback**, not automated verification alone: an automated-only pipeline would either incorrectly reject a legitimate business over a punctuation difference, or — worse, if built too permissively to avoid that — incorrectly treat "close enough" as "verified" and weaken the check for everyone. The manual review queue this mismatch falls into is the same queue Part 7.1's monitoring metric ("documents pending review") is tracking — a queue that grows unboundedly is a sign either the automated matching is too strict (generating false mismatches) or onboarding volume has outgrown the reviewer headcount, and those two root causes call for different fixes.
 
 ## 7.3 User Management, Authentication, Authorization / RBAC
 
@@ -1016,7 +1182,7 @@ flowchart TD
 
 <div class="diagram-block">
   <img src="assets/images/inline_fraud_risk_engine_animated.svg" alt="Animated real-time fraud and risk scoring engine diagram" loading="lazy">
-  <p class="diagram-caption">A transaction flowing through the APPROVE / CHALLENGE / BLOCK decision engine in real time.</p>
+  <p class="diagram-caption">A transaction flowing through the APPROVE / CHALLENGE / BLOCK decision engine in real time. <a href="assets/images/inline_fraud_risk_engine_animated.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
 
 ## 7.12 Dispute / Chargeback
@@ -1055,6 +1221,19 @@ flowchart TD
 
 - **Purpose:** Give merchants and internal teams visibility — transaction reports, settlement reports, tax-relevant statements.
 - **Functional requirements:** Support date-range filtering, export (CSV/PDF), and role-based access to sensitive fields.
+- **The report types a merchant actually asks for, concretely:**
+
+| Report | Answers | Typical Consumer |
+|---|---|---|
+| **Transaction Report** | "Every payment attempt in this date range, with its final status" | Merchant finance team, reconciling against their own sales records |
+| **Settlement Report** | "What did I actually receive, and what was deducted to get there" (Part 16.2's gross/fee/net breakdown) | Merchant finance team, matching against their bank statement |
+| **GST/Tax Invoice Report** | "What GST did the PA charge on its own fees, so I can claim input tax credit" — a separate document from the settlement report, since it concerns the *fee's* tax treatment, not the underlying transaction | Merchant's accounting/compliance function |
+| **Chargeback/Dispute Report** | "Which of my transactions are currently disputed, and at what stage" (Part 7.12) | Merchant operations, deciding where to focus evidence-gathering effort |
+| **Refund Report** | "Every refund issued in this period, against which original transaction" | Merchant finance team, reconciling returns |
+
+**Why the GST/Tax Invoice Report can't just be folded into the Settlement Report:** the settlement report answers "how much money moved and why." The GST report answers a narrower, filing-relevant question — exactly how much tax was charged on the PA's *own* fee — and a merchant's accounting team needs it in a shape their tax filing software or CA can consume directly, not buried as one column inside a much larger settlement export. This is the same distinction Part 15.3 draws between a generic "Settlement Mismatch" and the narrower "GST Mismatch" category tracked separately.
+
+- **QA scenarios:** A report's date-range filter is inclusive of both boundary timestamps and correctly handles the timezone-boundary edge case from Part 8, scenario 17 (Part 25.12); an export containing sensitive fields (full bank account numbers, unmasked card BINs) respects the same RBAC tier (Part 7.3) as the underlying dashboard view, not a looser one just because it's a file download.
 
 ## 7.14 Notifications, Configuration, Admin Console, Merchant Dashboard, Operations Dashboard, Audit Logs
 
@@ -1064,6 +1243,26 @@ These supporting modules are described together since their patterns are similar
 - **Admin Console / Operations Dashboard:** Internal tooling for support and operations staff — must enforce RBAC (7.3) strictly, since this is where the highest-privilege actions (manual refund, merchant suspension) happen.
 - **Merchant Dashboard:** The merchant-facing UI — see Part 19 for detailed screen-by-screen design.
 - **Audit Logs:** An immutable record of *who did what, when* — every manual refund, every merchant status change, every settings edit. Essential for both security investigations and regulatory audits.
+
+**What an audit log entry actually needs to contain [ILLUSTRATIVE]** — "log everything" is not a design; a usable audit trail needs a consistent shape every entry follows:
+
+```json
+{
+  "audit_id": "aud_7x2k9m",
+  "actor_id": "user_support_442",
+  "actor_role": "support_agent",
+  "action": "payment.manual_refund_issued",
+  "target_type": "payment",
+  "target_id": "pay_x9y8z7",
+  "before": { "status": "success" },
+  "after": { "status": "refunded", "refund_id": "rfnd_m4n5o6" },
+  "reason": "Customer reported item not delivered - ticket #8821",
+  "ip_address": "203.0.113.42",
+  "occurred_at": "2026-01-20T14:12:03Z"
+}
+```
+
+**Why `before`/`after` and a mandatory `reason` field matter, specifically:** an audit log that only records "refund issued" without the prior state can't answer "was this action even allowed from that starting state" after the fact — exactly the kind of question a security investigation or an RBI audit (Part 13.1) asks. A `reason` field that's optional in the schema will, in practice, end up empty on the entries an investigator most needs explained; making it mandatory at the API level (reject the action if it's missing) is a cheap way to guarantee the audit trail is actually useful later, not just technically present.
 
 ---
 
@@ -1093,6 +1292,27 @@ For each scenario: **Problem → Cause → Detection → System Behavior → Rec
 | 18 | Race condition | Two processes update the same transaction concurrently | Inconsistent final state under load | Use row-level locking or distributed locks around every state transition | Code fix, add locking | Concurrency test: fire the same update from multiple threads simultaneously |
 | 19 | Sudden traffic spike | Flash sale, marketing campaign | Latency/error rate spikes | Auto-scaling and load shedding (Part 16) should absorb it gracefully | Scale out, queue excess load rather than crash | Load test with a simulated spike pattern, not just steady traffic |
 | 20 | Dependency failure (any external bank/network) | The bank/network itself has an outage | Elevated error/timeout rate from a specific adapter | Circuit-break that specific adapter, route to alternatives if configured, fail clearly rather than hang the whole system | Automatic recovery once the dependency's health checks pass again | Simulate one bank adapter failing while others remain healthy, confirm isolation |
+| 21 | Merchant's webhook endpoint TLS certificate expires | Merchant-side certificate rotation was missed | Delivery attempts fail at the TLS handshake, before an HTTP status code is even returned | Webhook Management (Part 7.7) should surface this as a distinct failure reason, not lump it in with ordinary 5xx/timeout retries — retrying a broken TLS handshake on the same backoff schedule as a slow server is pointless until the merchant fixes their cert | Dead-letter after the normal retry budget, alert the merchant through a side channel (email/dashboard banner) since the webhook channel itself is what's broken | Point a test webhook receiver at a deliberately expired-cert endpoint, confirm the dispatcher logs and surfaces a distinct TLS-failure reason rather than a generic delivery failure |
+| 22 | A floating-point currency bug slips past the ledger | Some code path outside the core ledger bypasses the paise-integer rule (Part 1.6) — commonly a reporting/export feature that recalculates a total independently | The ledger itself balances correctly, but a downstream report shows a total that doesn't exactly match the ledger's own summed figure | Any amount arithmetic anywhere in the system should reuse the same integer-paise utility functions the ledger uses — never reimplement currency math independently, even for "just a report" | Code fix — replace the offending calculation; add a regression test asserting the report's total matches a ledger-derived sum exactly, not approximately | A property-based test generating many transaction amounts, confirming every reporting total exactly equals the ledger's own summed total — not merely "close enough" |
+| 23 | A merchant is retroactively sanctions-flagged | An ongoing AML re-screening cycle (Part 7.2) flags a previously-approved, currently-active merchant — not just a new applicant | A scheduled sanctions/PEP re-screening job | New payment initiation for that merchant is blocked immediately; already-settled historical transactions are a compliance/legal escalation, not something the payment engine unilaterally reverses on its own | Compliance review and STR filing if warranted (Part 7.2), merchant suspended (Part 7.1) pending resolution | Simulate a sanctions-list update that newly matches an existing active merchant; confirm new payment initiation is blocked immediately, without the system attempting to auto-reverse historical, already-settled transactions |
+
+## 8.1 One Scenario, Narrated in Full: "Customer Debited, Transaction Still Pending"
+
+Scenario 7 above is the single most-referenced failure mode in this entire guide — Parts 4, 7.7, 7.9, 15, and 25.5 all point back to it. It earns a full narrative walkthrough because it's the clearest possible illustration of *why* reconciliation (Part 15) has to exist as an independent, standing process, not a fallback someone reaches for only when something already looks wrong.
+
+**T+0s** — A customer completes a UPI payment for ₹3,450. Their issuing bank debits the account and sends a success confirmation toward NPCI's switch.
+
+**T+1s** — The confirmation is in flight back to OpenPAPG when the connection between NPCI and OpenPAPG's webhook receiver drops mid-delivery (a real, if uncommon, network event — Part 8, scenario 6's "out-of-order/lost delivery" family). OpenPAPG's own transaction record is still sitting in `PROCESSING` (Part 5.2). No `payment.success` webhook ever fires, because the message that would have triggered it never arrived.
+
+**T+1s, from the merchant's point of view** — Nothing. The order shows unpaid. The customer, having seen their own banking app confirm the debit, is now confused and likely to contact support, or simply assume the payment failed and try again.
+
+**T+8 hours** — OpenPAPG's own timeout logic (Part 5.4) would eventually move a stuck `PROCESSING` transaction toward `PENDING` resolution, but on a UPI rail this specific transaction never gets that far *within the ledger* — the money already moved on the bank's side; only OpenPAPG's own record is out of sync with reality.
+
+**T+~24 hours** — The nightly reconciliation job (Part 15.1) ingests NPCI's settlement file for the day and finds a transaction the bank confirms as debited that has no matching `SUCCESS` record internally — a **Missing Transaction** mismatch (Part 15.3), the highest-signal category in that whole classification, precisely because it means real money moved with no corresponding internal record at all.
+
+**T+~24 hours, resolution** — The mismatch is auto-flagged for the resolution path Part 4.3 already prescribes for this exact scenario: complete the order (crediting the merchant for a payment that genuinely happened) or trigger an automatic refund, depending on the merchant's own configured policy for this case. Either way, the customer's ₹3,450 is now accounted for — a full day after it actually moved.
+
+**The lesson this narrative exists to make concrete:** for almost a full day, message flow and money flow (Part 4.1.1) were silently out of sync, and *nothing about the system's own real-time behavior would have revealed that* — the transaction just sat in `PROCESSING`, looking unremarkable. Reconciliation didn't fix a bug in the payment flow; it caught a gap that the payment flow, by itself, structurally cannot see. That's the argument for running reconciliation as a standing, independent process rather than "something we'll build if we start seeing complaints."
 
 ---
 
@@ -1120,6 +1340,28 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 | **Python** | Fast to write, huge ecosystem for data/ML | Fraud/risk scoring services, internal tooling, reporting — less commonly the core transactional payment engine due to typically lower raw throughput per instance |
 
 **[DESIGN CHOICE]** A real PAPG can legitimately mix languages by service — e.g., Java/Spring Boot for the core ledger and payment engine (transactional strength), Go for a high-throughput webhook dispatcher, Python for a fraud-scoring service. This is normal in microservice architectures; it is not automatically "over-engineering" as long as each choice is deliberate.
+
+### The Bank Adapter Pattern
+
+Several later parts of this guide (2.6, 17.3, 17.5, 30) refer to "the bank-adapter layer" as if it's already been defined — this is where it actually is. Regardless of which language(s) a PAPG picks from the table above, the code that talks to each *external* bank/network (NPCI's UPI switch, a specific card network, a specific bank's own NEFT/RTGS interface) should sit behind a **bank adapter** — one implementation per rail/bank, all conforming to the same small internal interface, so the core payment-processing module (Part 7.4) calls one consistent contract and never contains bank-specific branching logic itself.
+
+```mermaid
+flowchart TD
+    Core["Core Payment Processing<br/>(Part 7.4) — calls one interface"]
+    Core --> IFace{{"BankAdapter interface:<br/>authorize() / capture() / checkStatus() / refund()"}}
+    IFace --> UPIAdapter["UPI Adapter<br/>(NPCI switch specifics)"]
+    IFace --> CardAdapter["Card Network Adapter<br/>(ISO 8583 specifics, Part 17.5)"]
+    IFace --> NEFTAdapter["NEFT/RTGS Adapter<br/>(ISO 20022 fields, Part 17.4)"]
+    IFace --> WalletAdapter["Wallet Provider Adapter"]
+```
+
+**Why this earns its own name, not just "an integration":** every rail genuinely behaves differently underneath — UPI's real-time push flow, a card's five-stage authorize/capture/clear/settle chain (Part 7.5), NEFT's batch timing (Part 2.6) — and each speaks a different wire format (ISO 8583 for cards, increasingly ISO 20022 for bank transfers — Part 17.5). A bank adapter's whole job is absorbing that mess internally and presenting the same small, predictable interface outward, so a bug in one adapter can't leak bank-specific assumptions into the core engine, and adding a new bank/rail later means writing one new adapter, not touching the core engine at all.
+
+| Belongs inside the adapter | Stays in the core engine, shared by every adapter |
+|---|---|
+| The specific wire format (ISO 8583 bitmap fields, ISO 20022 XML tags, a bank's own proprietary REST shape) | The payment state machine (Part 5) — every adapter reports back into the *same* small set of states |
+| Rail-specific timeout/retry tuning (NEFT's batch-aware patience vs. IMPS's near-instant expectations, Part 2.6) | The idempotency-key logic (Part 5.5) — implemented once, used by every adapter |
+| Credential/certificate management for that specific bank connection | Ledger writes (Part 21) — every adapter's result flows through one ledger-writing path, never its own |
 
 ## 9.3 API Layer
 
@@ -1227,6 +1469,23 @@ For every technology below: what it is, why it exists, where it's used in a PAPG
 
 **Data residency is not optional for any of the above [REGULATORY — verify current text directly at rbi.org.in before citing]:** RBI's Storage of Payment System Data requirements (in force since 2018) mandate that the *entire* data relating to a payment system — end-to-end transaction details, payment-sensitive data, payment credentials, and the data within payment messages — be stored only on systems located in India, for every authorized Payment System Operator. This applies regardless of which row of the table above you pick: choosing "AWS" or "GCP" is not itself compliant or non-compliant, but choosing a *region outside India* to host any of this data is a direct violation, independent of which cloud provider it is. A PAPG's infrastructure-as-code (Part 10.2) should make the India-region constraint structural — e.g., enforced at the Terraform/account-policy level — rather than a convention individual engineers are trusted to remember.
 
+## 9.10 Worked Example: One Coherent Stack, Justified Choice by Choice [ILLUSTRATIVE]
+
+Sections 9.1–9.9 deliberately avoided declaring one "correct" stack. Part 27's own learning exercise for this material asks you to pick a stack for a hypothetical small team and justify it — here's one reasonable answer, worked through end to end, so the exercise has a worked example to compare against rather than a blank page.
+
+**Scenario:** a 12-engineer team building OpenPAPG's first production version, targeting UPI and cards at moderate volume (low hundreds of TPS at launch), with two backend engineers who've spent the last four years in Java/Spring Boot, no dedicated SRE yet, and a mandate to be RBI-compliant from day one.
+
+| Layer | Choice | Why This Team, Specifically |
+|---|---|---|
+| **Core ledger + payment engine** (9.2) | Java + Spring Boot | The team's existing depth is here — for the single component where a subtle transactional bug is most expensive (Part 21.1), betting on unfamiliar tooling *and* the hardest problem in the system at the same time is the wrong place to take a learning risk. |
+| **Webhook dispatcher** (7.7, 9.6) | Go | A comparatively simple, high-throughput, I/O-bound service — a good candidate for the team's *next* language investment, but low-risk enough to learn on since a webhook dispatcher bug degrades gracefully (retries, Part 7.7) rather than corrupting a ledger. |
+| **Fraud/risk scoring** (7.11) | Python | Not because the team knows Python better, but because the ecosystem for scoring/ML tooling makes iterating on risk rules meaningfully faster — a deliberate exception to "use what the team knows," justified by the specific job, not by default. |
+| **Frontend** (9.1) | React + Next.js + TypeScript | SSR matters for the public checkout page's load speed (directly affects conversion); TypeScript matters because a payment-adjacent frontend benefits from the same type-safety argument as the backend. |
+| **Database** (9.4) | PostgreSQL | Strong ACID guarantees for the ledger, mature tooling, and — practically — more available hiring candidates with production Postgres experience than several alternatives, which matters for a 12-person team that will need to grow. |
+| **Cloud** (9.9) | Whichever provider has an India region the team can commit to structurally (Terraform-enforced) — the provider name matters far less than getting the residency constraint right | Avoids treating "which cloud" as the interesting decision when the data-residency constraint is the one that actually carries legal weight. |
+
+**The point of walking through this, deliberately:** none of these choices are "the" right answer — a team with five years of Node.js depth and zero Java engineers should reasonably land somewhere else entirely for the core ledger, for exactly the same underlying reasoning (play the highest-stakes component to the team's existing strength). The reasoning pattern — *match the riskiest component to your deepest existing skill, and treat any deviation from that as something that needs its own explicit justification* — is the actual transferable lesson, not the specific technology names in the table.
+
 ---
 
 # PART 10 — Complete DevOps Architecture
@@ -1301,6 +1560,36 @@ flowchart TD
 
 **[INDUSTRY]** For a payments system specifically, canary deployment is generally preferred over an instant full cutover, because it limits the "blast radius" of any bug that slips through testing to a small fraction of real transactions rather than all of them.
 
+## 10.3 A Canary Rollout, by the Actual Numbers [ILLUSTRATIVE]
+
+"Canary deployment" as a one-line definition doesn't show what actually makes it safer. Here's a realistic rollout of a change to the payment-initiation service, with the numbers that make the safety argument concrete:
+
+| Stage | Traffic to New Version | Duration | Automatic Gate to Proceed |
+|---|---|---|---|
+| **Canary** | 5% | 15 minutes | Error rate on the new version stays within a defined tolerance of the old version's baseline error rate (Part 13.2) — not zero errors, since some baseline failure rate is normal, but no meaningful *increase* |
+| **Partial rollout** | 25% | 30 minutes | Same gate, now with enough volume to catch a rarer bug that 5% traffic might have missed entirely |
+| **Majority rollout** | 75% | 30 minutes | Same gate, plus a check that P99 latency (Part 14.1) hasn't regressed |
+| **Full rollout** | 100% | — | All gates passed at every prior stage |
+
+**What "automatic gate" actually prevents:** suppose the new version has a subtle bug that fails 1 in 200 UPI payments specifically (a rate low enough to look like normal background noise in a small sample). At 5% traffic, this shows up as a barely-detectable blip. At 25% traffic — four times the sample size — the same underlying bug produces four times the absolute number of failures, which is exactly why the gate re-checks at every stage rather than only once at the start: **the statistical confidence to detect a subtle-but-real regression is a function of how much traffic has actually gone through the new version, not just how long it's been running.**
+
+**Why this beats an instant 100% cutover for this specific domain:** if that same 1-in-200 bug shipped straight to 100% of traffic, roughly 0.5% of *all* payments during the incident window would fail — for a payments system processing real money, that's a meaningfully different blast radius than the same bug caught and rolled back at 5% traffic, where at most 0.25% of *that 5%* (i.e., 0.0125% of total traffic) was ever exposed.
+
+## 10.4 Making the Data-Residency Rule Structural, Not a Convention [ILLUSTRATIVE]
+
+Part 9.9 argued that RBI's India-data-residency requirement should be enforced at the infrastructure-as-code level, not left as something individual engineers are trusted to remember. Concretely, that means a policy check that runs as part of the CI/CD pipeline above (specifically inside the "Security Scan" stage from 10.1's diagram) and *fails the build* if it detects a resource being provisioned outside an approved region:
+
+```text
+policy "deny-non-india-region" {
+  resource_types = ["database_instance", "object_storage_bucket", "compute_instance"]
+  rule: region MUST be in ["ap-south-1", "<approved India region 2>"]
+  on_violation: FAIL_BUILD  # not just WARN — a warning that's routinely ignored
+                              # provides no real enforcement at all
+}
+```
+
+**Why `FAIL_BUILD` and not `WARN`:** a warning is only as effective as the discipline of whoever reads the build log — exactly the "convention individual engineers are trusted to remember" failure mode this policy exists to remove. A failed build is something nobody can accidentally ship past, regardless of how rushed the deploy is — which is the entire point of moving a regulatory constraint (Part 9.9, Part 30) out of a wiki page and into something the pipeline itself refuses to violate.
+
 ---
 
 # PART 11 — QA / SDET Master Strategy
@@ -1373,6 +1662,40 @@ papg-automation/
 
 **Idempotency and retry testing specifically:** every payment-related test suite should include explicit tests that (a) send the same idempotency key twice and confirm one result, (b) simulate a timeout and confirm the correct `PENDING` handling, and (c) simulate duplicate webhook delivery and confirm no double-processing — these are the tests most teams forget, and exactly the ones that catch the bugs described in Part 8.
 
+## 11.3 The Pyramid, by Actual Count [ILLUSTRATIVE]
+
+Section 11.1's pyramid shows *shape* — more at the bottom, fewer at the top. Here's what that shape actually looks like as real test counts for a mid-size PAPG codebase, so "most numerous" and "fewest" have concrete numbers behind them:
+
+| Layer | Illustrative Test Count | Typical Run Time (full suite) | Runs |
+|---|---|---|---|
+| Unit | ~2,000 | under 2 minutes | Every commit, every PR |
+| API / Integration | ~450 | 5–10 minutes | Every PR, pre-merge |
+| Contract | ~60 | 2–3 minutes | Every PR, pre-merge |
+| End-to-End | ~40 | 20–30 minutes | Pre-deploy, not every PR |
+| Performance / Security / Resilience | ~15 defined scenarios | Hours | Scheduled (nightly/weekly), not per-PR |
+
+**Why the run-time column matters as much as the count column:** a suite structured this way lets a developer get unit-level feedback in under two minutes on every single commit, while the genuinely expensive layers (E2E, performance) run on a schedule that doesn't block every PR. A team that inverts this — a thin unit layer and a bloated E2E layer doing the unit layer's job — ends up with 20-minute feedback loops on every commit, which quietly pushes engineers toward testing less, not more, simply because the feedback is too slow to want to wait for.
+
+## 11.4 Flaky Tests: The Failure Mode the Pyramid Itself Doesn't Warn You About
+
+Every test category above assumes a passing test *means* something and a failing test *means* something. A **flaky test** — one that passes or fails non-deterministically against the exact same code — breaks that assumption quietly, and a PAPG's own async, network-heavy nature (webhooks, bank callbacks, timeouts) makes this domain more flaky-prone than most.
+
+**Why flaky tests are a worse problem than a test that simply fails every time:** a consistently failing test gets fixed or explicitly skipped — it's visible. A flaky test trains the team to click "re-run" without investigating, and once that habit forms, a *genuine* new regression that happens to land on a flaky test gets the same reflexive re-run treatment instead of the scrutiny it needs. The suite technically still "passes eventually," while its actual signal value has quietly gone to zero.
+
+**Where flakiness specifically comes from in a PAPG test suite, concretely:**
+
+| Source | Why It's Flaky, Not Just Slow |
+|---|---|
+| Polling for an async webhook delivery with a fixed, short timeout | Passes when the test environment is fast that run, fails when it's momentarily under load — the test's correctness depends on infrastructure timing, not on the code under test |
+| Shared test data across parallel test workers (e.g., two tests reusing the same merchant ID) | One worker's refund test mutates state a different worker's balance-check test reads mid-run — the failure depends on scheduling, not on either test's own logic |
+| Idempotency-key collisions across parallel runs (Part 5.5) | A key generated from a timestamp with insufficient resolution can collide under fast parallel execution — the exact mechanism meant to prevent duplicate *payments* accidentally creates duplicate *test* conflicts |
+| Mocked time that doesn't fully replace the real clock everywhere the code under test reads it | A test that mocks `Date.now()` in one layer but hits a database `NOW()` default in another sees two disagreeing clocks — intermittent, and only under specific timing |
+
+**What actually fixes this, as team practice, not just a testing tip:**
+1. **Quarantine, don't silently ignore.** A flaky test gets tagged and tracked separately, with visible ownership — never just deleted or left to fail invisibly in a report nobody reads.
+2. **Track a flakiness rate as an explicit metric**, the same way Part 13.2 tracks payment success rate — a rising flakiness rate is an early warning the suite's reliability is degrading, exactly like a rising error rate warns about the product itself.
+3. **Treat "add a longer timeout" or "add a retry" as triage, not a fix.** It can buy time, but the root cause (usually one of the four rows above) still needs to be found — a suite held together entirely by generous timeouts and blind retries is one infrastructure hiccup away from mass, uninformative failures right before a release.
+
 ---
 
 # PART 12 — Security
@@ -1408,7 +1731,7 @@ flowchart TD
 | **Secrets Management** | Never storing API keys/passwords in source code; using a dedicated secrets service (Part 9.9) with tightly scoped access. |
 | **Tokenization** | Replacing sensitive data (like a full card number) with a non-sensitive substitute token that's meaningless outside the system that issued it — the actual card data is stored once, in a highly restricted vault, and everywhere else in the system only the token is used **[INDUSTRY]**. |
 | **CoFT (Card-on-File Tokenisation)** | India's concrete, *mandatory* application of the tokenization principle above, not just a best practice **[REGULATORY — RBI mandate; verify current text directly at rbi.org.in before citing]**. Since 1 October 2022, no entity in the card transaction chain other than the card issuer or the card network itself is permitted to store the actual card number, CVV, or expiry date for future/recurring use. A "save this card for next time" checkout feature can only be built on top of a token issued by the card network — a PAPG or merchant that stored raw card data for this purpose before the deadline was required to purge it. |
-| **PCI DSS** | Payment Card Industry Data Security Standard — a set of security requirements for any system that handles card data **[REGULATORY/INDUSTRY STANDARD — verify current version and applicable requirements directly against the official PCI SSC documentation]**. Tokenization (above) is one of the most effective ways to reduce how much of your own infrastructure falls under strict PCI DSS scope in the first place. |
+| **PCI DSS** | Payment Card Industry Data Security Standard — a set of security requirements for any system that handles card data **[REGULATORY/INDUSTRY STANDARD — verify current version and applicable requirements directly against the official PCI SSC documentation, as even the concrete version/date facts below can be superseded by a later revision]**. Tokenization (above) is one of the most effective ways to reduce how much of your own infrastructure falls under strict PCI DSS scope in the first place. **Concretely, as of this guide's most recent update:** version 4.0.1 is the only currently valid version — v3.2.1 was formally retired on 31 December 2024, and the full set of "future-dated" requirements introduced by v4.0 (there were 51 of them) became mandatory on 31 March 2025, meaning there is no more grace period left to plan around. Two of the now-mandatory requirements that most directly affect how a PAPG's own internal tooling is built: **Requirement 8.4** — multi-factor authentication is mandatory for *all* access into the cardholder data environment, not only remote access as under the older standard; and **Requirement 6.4.3** — every script that runs on a payment page must be explicitly documented, authorized, and integrity-checked, specifically to defend against a script being silently modified to skim card data client-side (a real attack class, not a hypothetical one). |
 | **Input Validation** | Rejecting malformed or unexpected input before it reaches business logic — the first line of defense against several attack classes below. |
 | **SQL Injection** | An attack where malicious input is crafted to manipulate a database query **[TECHNICAL]**. Prevented by using parameterized queries/prepared statements, never string-concatenated SQL. |
 | **XSS (Cross-Site Scripting)** | An attack where malicious script is injected into a page viewed by other users **[TECHNICAL]**. Prevented by properly escaping/encoding any user-supplied content rendered in a UI. |
@@ -1419,6 +1742,34 @@ flowchart TD
 | **Audit Logs** | Covered in Part 7.14 — every sensitive action recorded immutably. |
 | **Secure Webhooks** | Signing every outbound webhook (Part 7.7) so receivers can verify authenticity, and using HTTPS-only delivery. |
 | **Replay Attack Prevention** | Ensuring a captured, valid request/signature can't simply be resent later to trigger the same action again — typically solved with timestamps + nonces/idempotency keys that are checked and rejected once already used. |
+
+### Worked Example: What Tokenization Actually Replaces, End to End
+
+The table above defines tokenization in one line. Here's the flow it's actually describing, for a customer saving a card for repeat checkout — the exact scenario Part 12.1's CoFT mandate governs:
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    participant Merchant as Merchant Checkout
+    participant PG as PG (OpenPAPG)
+    participant Network as Card Network's TSP<br/>(Part 2.4)
+    participant Vault as Network's Token Vault
+
+    Customer->>Merchant: Enters full card number, checks "Save this card"
+    Merchant->>PG: Forwards card details (never stored merchant-side)
+    PG->>Network: Requests a network token for this card (CoFT flow)
+    Network->>Vault: Generates token, stores the real PAN mapping
+    Vault-->>Network: Token: "4XXX-tok-9f2a8b"
+    Network-->>PG: Returns the token
+    PG->>PG: Stores ONLY the token against the customer's saved-card record
+    Note over PG: The real 16-digit PAN is never persisted<br/>anywhere in OpenPAPG's own database.
+    Customer->>Merchant: Returns later, selects "pay with saved card"
+    Merchant->>PG: Requests payment using the stored token
+    PG->>Network: Presents token, network resolves it to the real PAN internally
+    Network-->>PG: Authorization result (as if the real card had been entered again)
+```
+
+**What this diagram makes concrete that the table alone doesn't:** the token (`4XXX-tok-9f2a8b`) is what actually sits in OpenPAPG's `merchant_saved_cards`-style table — never the real PAN. If OpenPAPG's own database were ever breached, an attacker gets a value that's useless outside the specific network vault that issued it; it can't be used to make a payment on a *different* PAPG or a *different* merchant, because it was never a generic stand-in for the card — it's a network-specific reference the token vault alone knows how to resolve. This is also exactly why the CoFT mandate (12.1) phrases the rule as "no entity except the issuer or the network" — this diagram's `Vault` is operated by the network, and only the network's own systems ever see the token-to-PAN mapping resolved in both directions.
 
 ## 12.2 Why This Domain Demands More Than "Standard" Web Security
 
@@ -1437,7 +1788,15 @@ Everything in 12.1 is about keeping data *secure* — encrypted, access-controll
 | **Data Principal Rights** | Access, correction, and erasure of their own data — a PAPG's architecture needs an actual mechanism to fulfill these requests, not just a policy document promising them. |
 | **Breach Notification** | A personal data breach must be reported to the Data Protection Board of India, and affected individuals notified — with a defined notification window and real penalties attached (reported as high as ₹250 crore per breach in the Act's tiered penalty structure). |
 
-**Current status as of this guide's writing [REGULATORY — verify the live compliance timeline before treating any date here as still accurate]:** the Data Protection Board became operational once the DPDP Rules were notified, but the Act's own phase-in design means the substantive day-to-day obligations (consent flows, breach-reporting windows, data-principal-rights fulfillment) reach full compliance-enforceable status on a later date than the Board's own creation — **a PAPG should not assume "the Board exists" means "we're already fully in scope," nor assume the reverse** ("it's not fully in force yet" is not the same as "we can ignore it while building"). Treat this as an active compliance program to build now, timed against the actual phase-in schedule you verify directly.
+**Current status as of this guide's most recent update [REGULATORY — verify the live compliance timeline directly at meity.gov.in before treating any date here as still accurate, since a phased rollout like this one can itself be amended]:** the Digital Personal Data Protection Rules, 2025 were formally notified on 13 November 2025, and — rather than one single "go live" date — they take effect in three distinct phases:
+
+| Phase | Effective Date | What Actually Starts Applying |
+|---|---|---|
+| **Phase 1** | 13 November 2025 (immediate) | Core definitions, and the establishment of the Data Protection Board of India itself, including its rule-making and transitional powers |
+| **Phase 2** | 13 November 2026 | Registration and operating conditions for **Consent Managers** — the licensed intermediaries a data principal can use to manage consent across multiple fiduciaries — and the Board's jurisdiction over breaches of those conditions |
+| **Phase 3** | 13 May 2027 | The core, day-to-day operational obligations: consent-collection mechanics, the full set of Data Fiduciary obligations (and the stricter Significant Data Fiduciary tier), and the Board's remaining enforcement powers |
+
+**Why this phasing matters for a PAPG's own planning, concretely:** "the Board exists" (true since Phase 1) does not mean "our consent flows and breach-notification processes are already legally required to be complete" — that obligation doesn't become fully enforceable until Phase 3, in May 2027. But **"it's not fully enforceable yet" is not the same as "safe to ignore while building"** — a PAPG whose architecture doesn't have a real mechanism for consent capture, purpose-limited data use, and data-principal rights fulfillment (Part 12.3's table above) by the time Phase 3 lands is not a PAPG that can retrofit that mechanism overnight; it's exactly the kind of foundational data-handling design decision this guide keeps insisting gets made early (the same argument Part 20.2 makes about security and ledger correctness generally). Treat the phase-in schedule as a *deadline to be ready by*, not permission to delay starting.
 
 **How this differs from RBI's own data rules (Part 9.9):** RBI's data-localization requirement is about *where* payment data physically sits. DPDP is about *what you're allowed to do* with personal data regardless of where it sits. A PAPG needs to satisfy both, and they are not substitutes for each other — being fully RBI-compliant on storage location says nothing about whether your consent flow or breach-notification process satisfies DPDP.
 
@@ -1466,9 +1825,30 @@ Everything in 12.1 is about keeping data *secure* — encrypted, access-controll
 
 **Realistic PAPG failure scenario applying these concepts:** the primary database region goes fully offline. A well-designed system fails over to a standby in a different region within its defined RTO, with data loss bounded by its defined RPO — and this entire sequence should be something the team has actually tested, not just documented on paper.
 
+**The circuit breaker, as an actual state machine — the same discipline Part 5 applies to a payment applies here too:**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Closed: Normal operation
+    Closed --> Open: Failure rate exceeds threshold<br/>(e.g., 50% of calls fail in 10s)
+    Open --> HalfOpen: After a cooldown period<br/>(e.g., 30s)
+    HalfOpen --> Closed: A limited number of trial<br/>requests succeed
+    HalfOpen --> Open: A trial request fails —<br/>dependency still unhealthy
+    Closed --> Closed: Calls pass through normally
+    Open --> Open: Calls fail FAST, without<br/>even attempting the dependency
+```
+
+**Why "fail fast without even attempting the call" (the `Open` state) is the entire point:** without a circuit breaker, every request to an already-struggling downstream dependency (say, a specific bank's UPI adapter, Part 9.2) still waits out its full timeout before failing — which means a struggling dependency doesn't just fail its own calls, it also ties up threads/connections in the *calling* service until each one individually times out, potentially cascading the outage into a service that was otherwise perfectly healthy. `Open` skips the wait entirely: once the failure threshold trips, calls fail immediately, protecting the caller's own resources while the dependency recovers on its own schedule. `HalfOpen` is what prevents the breaker from either reopening forever on a dependency that's actually already recovered, or slamming a still-recovering dependency with full traffic the instant the cooldown ends — a small number of trial requests answer "is it actually better now?" before committing to `Closed` again.
+
 **This isn't optional engineering nicety for a PA specifically [REGULATORY — verify current text directly at rbi.org.in before citing]:** business continuity planning and disaster recovery are explicit obligations under the RBI Payment Aggregator framework (Part 3.2, Part 30's matrix), not just good practice — an authorized PA is expected to maintain a board-approved BCP/DR policy and undergo periodic information-systems/cybersecurity audits, with results reportable to RBI. A PAPG's DR posture is therefore something an auditor can ask to see documented evidence of, not just something an SRE team privately maintains for its own operational comfort.
 
-**A separate, harder deadline sits on top of all this: CERT-In's 6-hour incident reporting mandate [REGULATORY — verify current text directly at cert-in.org.in before citing]:** issued under Section 70B of the Information Technology Act, 2000, CERT-In's directions require reporting certain categories of cybersecurity incidents **within 6 hours of noticing them** — not 6 business hours, and not "once the postmortem is done." The reportable-incident list explicitly includes incidents affecting digital payment systems, so this applies directly to a PAPG, separate from and in addition to any RBI-specific incident reporting. Practically, this means a PAPG's incident-response runbook (Part 13.2's observability feeds directly into this) needs a pre-built path to *file* a CERT-In report within the window — realizing at hour 5 that "we should probably tell someone" with no prepared process is itself a failure mode. Non-compliance carries real penalties (reported as up to one year's imprisonment and/or a ₹1 crore fine under Section 70B(7)), independent of any RBI action on the same incident.
+**A separate, harder deadline sits on top of all this: CERT-In's 6-hour incident reporting mandate [REGULATORY — verify current text directly at cert-in.org.in before citing]:** issued under Section 70B of the Information Technology Act, 2000 (in effect since 27 June 2022), CERT-In's directions require reporting certain categories of cybersecurity incidents **within 6 hours of noticing them** — not 6 business hours, and not "once the postmortem is done." The 6-hour clock starts the moment the incident comes to the organization's attention, regardless of when the underlying attack actually occurred or whether the investigation is finished. The reportable-incident list (20 defined categories, including data breaches, ransomware, identity theft, denial-of-service attacks, and supply-chain compromise) explicitly includes incidents affecting digital payment systems, so this applies directly to a PAPG, separate from and in addition to any RBI-specific incident reporting.
+
+**Two easily-missed obligations that come bundled with the same directions, beyond the 6-hour clock itself:**
+1. **180-day log retention, within Indian jurisdiction.** ICT system logs must be securely maintained for a rolling 180 days, on systems located in India — the same data-residency principle Part 9.9 covers for payment data specifically, applied here to security/audit logs.
+2. **Synchronized system clocks.** All relevant systems must synchronize their clocks against the National Informatics Centre's (NIC) or National Physical Laboratory's (NPL) time servers — directly relevant to Part 8, scenario 17's warning about clock/timezone bugs, except here it's a compliance requirement, not just good engineering hygiene.
+
+Practically, this means a PAPG's incident-response runbook (Part 13.2's observability feeds directly into this) needs a pre-built path to *file* a CERT-In report within the window, a designated Point of Contact already on record with CERT-In, and log pipelines that already satisfy the retention/residency/clock-sync rules *before* an incident happens — realizing at hour 5 that "we should probably tell someone, and also our logs don't go back far enough" is itself a failure mode, compounding the original incident with a compliance gap. **Non-compliance carries real but modest penalties** — up to one year's imprisonment and/or a fine of up to **₹1 lakh** under Section 70B(7) (this is meaningfully smaller than some secondary sources report, which sometimes conflate it with penalty figures from other IT Act provisions — verify the exact figure against the Act's own text before citing it anywhere that matters) — but the reputational and regulatory-relationship cost of a missed 6-hour window, on top of RBI's own separate incident-reporting expectations for an authorized PA, is typically far larger than the statutory fine itself.
 
 ## 13.2 Observability: How You Actually Know the System Is Healthy
 
@@ -1535,6 +1915,23 @@ Combine load testing with observability (Part 17): correlate the exact moment la
 
 **[INDUSTRY]** JMeter is a long-standing, widely used open-source tool for this kind of load testing; k6 and Locust are common modern alternatives, particularly popular with teams that prefer writing test scenarios as code.
 
+## 14.4 Worked Example: Reading a Stress Test's Results to Find the Real Bottleneck [ILLUSTRATIVE]
+
+Section 14.3 describes *what to do* when stress-testing toward a target. Here's what the actual output looks like, and how to read it — a stress test ramping the payment-initiation service from 100 to 600 TPS in steps:
+
+| TPS | P50 Latency | P99 Latency | Error Rate | DB Connection Pool Usage |
+|---|---|---|---|---|
+| 100 | 45ms | 120ms | 0.0% | 12% |
+| 200 | 48ms | 135ms | 0.0% | 24% |
+| 300 | 52ms | 160ms | 0.0% | 38% |
+| 400 | 61ms | 310ms | 0.1% | 71% |
+| 500 | 89ms | 1,450ms | 2.3% | 98% |
+| 600 | 210ms | timeout | 18.7% | 100% |
+
+**How to actually read this table, not just glance at the last row:** P50 latency stays boring and flat from 100–400 TPS — the median request barely notices the load increasing. **P99 latency is where the story is** — it's already climbing steadily by 400 TPS (310ms, nearly triple the 100-TPS figure) while P50 still looks fine, and it's the *DB Connection Pool Usage* column that explains why: the pool crosses 70% utilization at exactly the TPS where P99 starts visibly bending, and it saturates completely at 500–600 TPS, exactly where the error rate stops being a rounding error and becomes a real production incident.
+
+**The actual conclusion this table supports:** this system's real, current capacity ceiling is **somewhere around 400–450 TPS**, not 600 — and the bottleneck is specifically the database connection pool, not CPU, not the network, not a downstream bank adapter (Part 9.2). The fix that follows from *this specific diagnosis* is increasing the connection pool size (or reducing per-request connection hold time) — a fix that would do nothing for a bottleneck that was actually CPU-bound, which is exactly why Part 14.3's advice to correlate the failure point against multiple resource metrics simultaneously matters more than just knowing the TPS number where things broke.
+
 ---
 
 # PART 15 — Reconciliation
@@ -1561,7 +1958,7 @@ Matched   Mismatch
 
 <div class="diagram-block">
   <img src="assets/images/settlement_and_3way_recon_animated.svg" alt="Animated three-way settlement and reconciliation diagram" loading="lazy">
-  <p class="diagram-caption">The three-way match between internal records, the bank's file, and the actual settlement payout, animated.</p>
+  <p class="diagram-caption">The three-way match between internal records, the bank's file, and the actual settlement payout, animated. <a href="assets/images/settlement_and_3way_recon_animated.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
 
 ## 15.2 Reconciliation Types
@@ -1589,6 +1986,21 @@ Matched   Mismatch
 
 Every mismatch category above should have an automated detection rule and a defined resolution owner (usually a Finance Operations role) — an unreconciled mismatch left unresolved is, in effect, unexplained money. Note that **Refund, Fee, and GST mismatches specifically require reconciling against the *settlement* file, not just the original transaction file** — a payment can reconcile perfectly at the transaction level while still hiding a mismatch in what was actually deducted or paid out downstream, which is exactly why these three are tracked as distinct categories rather than folded into "Settlement Mismatch" generically.
 
+## 15.4 Worked Example: One Day's Reconciliation Batch, Row by Row [ILLUSTRATIVE]
+
+Six transactions from one day's UPI settlement file, run through the matching engine from 15.1:
+
+| Payment ID | Internal Record | Bank's Settlement File | Matching Engine's Verdict |
+|---|---|---|---|
+| `pay_a1` | `SUCCESS`, ₹1,000 | Present, ₹1,000 | **Matched** — closes automatically, no human review |
+| `pay_b2` | `SUCCESS`, ₹2,500 | Present, ₹2,450 | **Amount Mismatch** — flagged; turns out to be a Fee Mismatch (15.3) once traced — the merchant's MDR tier was updated mid-cycle but the settlement file used the old rate |
+| `pay_c3` | No internal record at all | Present, ₹750, marked debited | **Missing Transaction** — the highest-priority flag in this batch; this is Part 8 scenario 7 (a lost webhook) caught by exactly this process |
+| `pay_d4` | `REFUNDED`, ₹0 net | Present as the *original* ₹1,200 charge, with no refund line | **Refund Mismatch** — the internal system believes the money went back to the customer; the bank's file shows no evidence it ever left the nodal account. This one gets escalated fastest, since it's the mismatch category most likely to mean a customer is still waiting on money that was never actually sent |
+| `pay_e5` | `SUCCESS`, ₹500 | Present twice, ₹500 each | **Duplicate Transaction** — flagged for investigation into whether the bank's file itself double-counted, or whether the network genuinely settled it twice |
+| `pay_f6` | `PENDING`, ₹3,200 | Present, ₹3,200, marked debited | **Status Mismatch** — the bank confirms it went through; the internal record never got the memo. Auto-resolves by transitioning to `SUCCESS` (Part 5.3's `PENDING → SUCCESS` is a legal transition) rather than needing a manual fix |
+
+**What a well-designed reconciliation job does with these six rows, automatically:** `pay_a1` closes with zero human involvement. `pay_f6` self-heals — the mismatch *is* the missing information the system needed to correct itself, and the legal state transition means no judgment call is required. The other four route to a Finance Operations queue, each pre-labeled with its mismatch category (15.3) — because "amount mismatch," "missing transaction," "refund mismatch," and "duplicate transaction" each start from a different investigation, and a queue that just says "4 mismatches today" with no category forces a human to re-diagnose what the matching engine already knew.
+
 ---
 
 # PART 16 — Settlement
@@ -1600,7 +2012,8 @@ Every mismatch category above should have an automated detection rule and a defi
 | **Settlement Cycle** | How often net funds are paid out to merchants — commonly T+1 (next business day) but can be configured differently by merchant risk tier. |
 | **Gross Settlement** | Paying out the full transaction amount, with fees invoiced/collected separately. |
 | **Net Settlement** | Paying out the transaction amount *minus* fees in a single payout — the more common model **[INDUSTRY]**. |
-| **Merchant Discount Rate (MDR)** | The fee percentage the PA charges the merchant on each transaction. |
+| **Merchant Discount Rate (MDR)** | The fee percentage the PA charges the merchant on each transaction — see Part 2.6 for what this rate actually is, per instrument, as of the UPI MDR Framework taking effect 15 October 2026. |
+| **Rolling Reserve** | A percentage of each settlement withheld for a defined period (not paid out immediately, but not kept permanently either) as a buffer against future refunds, chargebacks, or disputes on that same merchant's transactions — released back to the merchant once the holdback period passes without a claim against it. |
 | **Settlement Reports** | Statements showing merchants exactly what was settled and why (gross amount, fees deducted, refunds netted out). |
 | **Settlement Failures** | Covered in Part 8, scenario 13. |
 
@@ -1634,6 +2047,24 @@ A merchant processes three transactions in one settlement cycle:
 
 This is a deliberately simplified illustration — a real settlement report also accounts for partial refunds, any applicable taxes on the fee itself, and rolling reserves held back for risk purposes, all covered conceptually elsewhere in this guide.
 
+**A note on the 2% figure above, so it's never confused with Part 2.6's real number:** the 2% MDR in this table is a round, illustrative rate chosen to make the arithmetic easy to follow — it does not represent any real instrument's actual fee. Part 2.6 covers the real figures: RuPay debit and UPI P2P remain permanently at zero MDR; UPI P2M above ₹2,000 carries a real 0.4% MDR from 15 October 2026 onward; Visa/Mastercard typically run 0.4%–0.9% for debit and higher for credit. A fee-calculation module built by copying this table's illustrative 2% as a hardcoded constant would be wrong for every one of those real instruments — the whole point of Part 2.6's warning is that MDR is merchant- and instrument-configurable data, not a single number this guide (or any single line of application code) should ever fix in place.
+
+## 16.3 Worked Example: A Rolling Reserve in Practice [ILLUSTRATIVE]
+
+A newly onboarded merchant in a higher-risk category (say, a travel booking platform, where a customer dispute often surfaces weeks after the original payment, once a trip date has passed) is settled under a 10% rolling reserve held for 90 days.
+
+```mermaid
+flowchart LR
+    Gross["Day 1: ₹100,000 gross sales"] --> Fee["Minus MDR"]
+    Fee --> Reserve["Minus 10% rolling reserve:<br/>₹10,000 withheld"]
+    Reserve --> Paid["Paid out now:<br/>remaining ~₹89,000 (after MDR)"]
+    Reserve --> Held["₹10,000 held in reserve"]
+    Held -->|"Day 91, no claims against it"| Released["Released to merchant's<br/>next settlement batch"]
+    Held -->|"Chargeback filed on day 45"| Deducted["Chargeback amount deducted<br/>from the held reserve first"]
+```
+
+**Why this exists as a *separate* holdback rather than just settling less overall:** a rolling reserve isn't a permanent fee — it's a temporary buffer sized around how long a dispute realistically takes to surface for that merchant's specific business (Part 7.12's chargeback timeline: representment/pre-arbitration/arbitration can stretch well past a single settlement cycle). Settling 100% immediately and then trying to claw back money from a merchant after a chargeback lands weeks later is a much harder collections problem than simply not releasing that slice of money in the first place. The reserve percentage and holdback period are themselves risk-tier-driven, merchant-configurable values (Part 7.1's merchant settings) — a low-risk, established merchant with a clean dispute history typically carries a much smaller reserve, or none at all.
+
 ---
 
 # PART 17 — ISO 20022
@@ -1663,9 +2094,34 @@ If your platform integrates with banking rails that use ISO 20022 formatting int
 Two separate migration stories exist side by side in India, and they're easy to conflate **[REGULATORY — verify current status directly against RBI's published circulars before citing]**:
 
 - **RTGS (high-value transfers):** already ISO 20022-compliant since its October 2013 system upgrade. This is not a pending change — it's been the production messaging format for India's large-value, real-time interbank settlement rail for over a decade.
-- **NEFT and other retail-facing payment systems:** RBI has directed a broader migration of its own operated payment systems to ISO 20022 formatting, on a timeline running through 2025. A rail moving from a proprietary fixed-format message to ISO 20022 gains the same things RTGS already has: structured party fields, a proper end-to-end reference ID, and richer remittance information instead of one flat free-text narration field.
+- **NEFT and other retail-facing payment systems:** RBI directed a broader migration of its own operated payment systems to ISO 20022 formatting, on a timeline originally targeting 2025 — a window that, as of this guide's most recent update, has already elapsed. **[REGULATORY — this is exactly the kind of claim that goes stale fastest; verify the actual current rollout status directly against RBI's own published circulars before treating "targeted 2025" as "completed in 2025," since a stated target date and a confirmed completion date are not the same fact]**. A rail moving from a proprietary fixed-format message to ISO 20022 gains the same things RTGS already has: structured party fields, a proper end-to-end reference ID, and richer remittance information instead of one flat free-text narration field.
 
 **Practical implication for a bank-adapter layer (Part 9.2):** design the internal payment/settlement data model to hold structured fields — debtor, creditor, end-to-end ID, remittance information — generously from day one, rather than a single flat `narration` string. It's far cheaper to leave a structured field mostly unused today than to retrofit one later after a bank integration you depend on switches its underlying message format.
+
+### Worked Example: The Same Instruction, Two Formats, Side by Side [ILLUSTRATIVE]
+
+The abstract phrase "structured fields instead of one flat narration string" becomes concrete once you see both shapes for the *same* ₹50,000 NEFT payment:
+
+**A legacy-style flat format** — everything about the transfer's purpose and parties is squeezed into one free-text field:
+```text
+NARRATION: "SALARY PAYMENT RAHUL SHARMA A/C 1234567890 IFSC HDFC0001234 REF INV88213"
+```
+A system receiving this has to *parse* free text to extract the beneficiary name, account number, and reference — fragile the moment the sending bank's narration format varies even slightly, which is exactly the kind of brittle string-matching Part 17.3 warns can become "a common source of reconciliation mismatches."
+
+**The equivalent ISO 20022 `pacs.008`-style structure** — every one of those same facts is its own explicitly-tagged field:
+```xml
+<CdtTrfTxInf>
+  <PmtId>
+    <EndToEndId>INV88213</EndToEndId>
+  </PmtId>
+  <Dbtr><Nm>Acme Payroll Pvt Ltd</Nm></Dbtr>
+  <Cdtr><Nm>Rahul Sharma</Nm></Cdtr>
+  <CdtrAcct><Id><Othr><Id>1234567890</Id></Othr></Id></CdtrAcct>
+  <CdtrAgt><FinInstnId><ClrSysMmbId><MmbId>HDFC0001234</MmbId></ClrSysMmbId></FinInstnId></CdtrAgt>
+  <RmtInf><Ustrd>Salary payment - March 2026</Ustrd></RmtInf>
+</CdtTrfTxInf>
+```
+The end-to-end reference (`INV88213`) is now its own field, not a substring inside a sentence — exactly the `end-to-end ID` Part 17.3's bank-adapter advice already told you to model as a first-class column rather than parsing it back out of a narration string every time a reconciliation job needs it.
 
 ## 17.5 ISO 8583: The Standard Still Behind Most Card Authorizations
 
@@ -1871,7 +2327,36 @@ X-PAPG-Signature: <HMAC-SHA256 of the raw request body, using the merchant's web
 
 **Why `event_id` is a separate field from `payment_id`:** a merchant's own dedup logic (Part 9.6's "at-least-once delivery" principle) needs to key off `event_id`, not `payment_id` — the *same* payment can legitimately generate multiple different events over its lifetime (`payment.success`, then later `payment.refunded`), each with its own unique `event_id`, while sharing one `payment_id` throughout. Deduping by `payment_id` alone would incorrectly treat a genuine later event as a duplicate of an earlier one.
 
-The remaining endpoints (`GET /payments/{id}`, `GET /settlements`, `GET /reconciliation`) follow the same documentation shape and map directly onto the modules described in Part 7.
+The remaining single-resource endpoints (`GET /payments/{id}`, `GET /settlements/{id}`) follow the same documentation shape and map directly onto the modules described in Part 7. List endpoints, however, raise a different design question worth its own treatment.
+
+## 18.5 List Endpoints: Why Pagination Style Actually Matters Here
+
+**`GET /v1/payments`**
+
+*Purpose:* List a merchant's payments, filtered and paginated — the API a merchant's own reporting screen (Part 19.1, Part 7.13) calls under the hood.
+
+*Request (illustrative):*
+```text
+GET /v1/payments?status=success&from=2026-01-01&to=2026-01-31&limit=50&cursor=pay_x9y8z7
+```
+
+*Response shape [ILLUSTRATIVE]:*
+```json
+{
+  "data": [
+    { "id": "pay_p1q2r3", "amount": 150000, "status": "success", "created_at": "2026-01-31T18:02:11Z" },
+    { "id": "pay_s4t5u6", "amount": 99900, "status": "success", "created_at": "2026-01-31T17:58:03Z" }
+  ],
+  "has_more": true,
+  "next_cursor": "pay_s4t5u6"
+}
+```
+
+**Why this uses a cursor (`next_cursor`, an opaque pointer to "the last item you saw") instead of the more familiar `page=2&page_size=50` offset style:** a payments list is being written to *continuously*, in real time, by the exact system the report is reading from. With offset pagination, "page 2" means "skip the first 50 rows, by current sort order" — but if 3 new payments were inserted at the top of that sort order between requesting page 1 and page 2, the row that was 50th when you fetched page 1 is now 53rd, and page 2's "skip 50" boundary has silently shifted. The practical result: a merchant paging through their own transaction list can either see the same transaction twice or miss one entirely, depending on which direction the drift goes — for a *financial* report, either failure mode is a real problem, not a cosmetic one.
+
+A cursor sidesteps this because it doesn't mean "skip N rows" — it means "give me everything after this specific, already-seen row's position," which stays correct regardless of how many new rows were inserted above it in the meantime. This is the same underlying principle as Part 9.6's point about Kafka partition ordering: pagination that depends on a *position that can move* is fragile in a system with continuous writes; pagination anchored to a *specific, immutable row reference* isn't.
+
+**QA implication (extends Part 25.12):** a pagination test for this endpoint shouldn't just check that page boundaries are correct on a static dataset — it should insert new rows *between* two paginated requests during the test itself and confirm no row is skipped or duplicated, since a static-dataset test would pass even with a broken offset-based implementation and never catch the actual bug this design avoids.
 
 ---
 
@@ -1901,6 +2386,29 @@ The remaining endpoints (`GET /payments/{id}`, `GET /settlements`, `GET /reconci
 5. On success, the transaction detail updates to show `PARTIALLY_REFUNDED` or `REFUNDED`, and a webhook fires to notify any integrated systems.
 6. If the user without refund permission (Part 7.3) attempts this, the button is hidden in the UI **and** the backend independently rejects the API call with `403` — never rely on hiding a button as the only enforcement.
 
+## 19.3 Designing for Every State a Transaction Can Actually Be In
+
+Section 19.1's Payment Dashboard can't just render "success" and "failure" — Part 5.4 defines eleven distinct states, and Part 4.3 walks through what each one means for the people looking at it. A dashboard that collapses several of these into one generic badge is hiding information the merchant genuinely needs:
+
+| Backend State (Part 5.2) | What the UI Should Actually Show | Why a Generic "Pending" Badge Isn't Enough |
+|---|---|---|
+| `AUTHENTICATION_PENDING` | "Waiting for customer to complete verification" | A merchant seeing this can correctly conclude the customer is still mid-checkout — not that anything is stuck on the merchant's side |
+| `AUTHORIZATION_PENDING` | "Verified — awaiting bank approval" | Distinguishes "the customer did their part" from "we're now waiting on the bank," which are different things to be worried about (or not) |
+| `AUTHORIZED` (not yet captured) | "Funds held — action needed" with a visible countdown or expiry date | This is the one state where the *merchant's own inaction* (forgetting to capture, Part 4.3) is the actual risk — a generic "pending" badge hides that this one requires a merchant action, not just waiting |
+| `PENDING` (post-`PROCESSING`) | "Processing — resolving automatically" | Reassures without overpromising a specific time, since this state's own resolution time is genuinely unknown (Part 5.4) |
+| `DISPUTED` | "Disputed — evidence needed by [date]" | A merchant who doesn't see an explicit deadline here is the merchant who misses Part 7.12's representment window by accident, not by choice |
+
+**The design principle underneath this table:** every distinct backend state exists because it means something *actionable* is different about it (Part 5's whole justification for a strict state machine over a loose "success/fail" flag). A frontend that flattens several of them back into one badge has quietly undone the precision the backend was built to preserve — the same mistake, in the UI layer, that Part 4.3 warns against making in the backend itself.
+
+## 19.4 Accessibility, Concretely — Not a Checkbox, a Real Failure Mode
+
+A payment UI that only "looks right" to someone with typical vision and full mouse/trackpad control excludes real customers and merchant staff, and for a few specific patterns common in payment dashboards, the failure isn't cosmetic — it can mean someone genuinely can't tell whether their money moved.
+
+- **Never let color alone carry a status.** A `SUCCESS` badge that's "just green" and a `FAILED` badge that's "just red" are indistinguishable to a color-blind user (a meaningfully common condition, not an edge case) — every status indicator needs a text label or icon shape that doesn't depend on color perception, exactly the same lesson the "Common Misconception" callouts throughout this guide keep applying to *code* (never rely on one signal alone) applied here to *UI*.
+- **Icon-only buttons need a screen-reader label, not just a tooltip.** A refund button that's just an icon, or a copy-to-clipboard icon next to an API key, needs an `aria-label` (or equivalent) describing what it does — a sighted user infers it from the icon; a screen-reader user gets nothing at all without an explicit label.
+- **Status text needs sufficient contrast against its background, in both light and dark mode.** A muted gray "processing" label that's easy to read on a white background can become nearly invisible against a dark theme's background if the same color value is reused without re-checking contrast — precisely the class of bug this guide's own docsify site had to be fixed for. WCAG's AA standard (a 4.5:1 contrast ratio for normal-sized text) is a reasonable baseline to actually test against, not just eyeball.
+- **Keyboard navigation must reach every actionable element**, including the refund confirmation dialog (19.2) — a merchant support agent working through a keyboard-only workflow (common with screen-reader users, but not exclusively) needs to be able to tab to "Confirm Refund" and activate it without a mouse.
+
 ---
 
 # PART 20 — Complete Development Roadmap
@@ -1925,6 +2433,33 @@ The remaining endpoints (`GET /payments/{id}`, `GET /settlements`, `GET /reconci
 ## 20.2 Why This Order
 
 Phases 1–5 build the absolute non-negotiable core: without merchant management, you have no one to process payments for; without a correct ledger, every phase after it inherits a foundational bug. Security and QA (Phase 10, and testing throughout) are shown as parallel tracks rather than a single late phase specifically **because bolting security and testing on at the end of a financial system is a well-documented anti-pattern** — by the time Phase 10 formally starts, security-relevant decisions (how data is stored, how auth works) should already be right, not retrofitted.
+
+## 20.3 The Dependency Graph, Not Just the Dependency Column
+
+Section 20.1's table lists dependencies one row at a time, which hides something a flat table can't show well: several phases can genuinely run **in parallel**, and knowing which ones is what actually lets a small team parallelize work instead of proceeding strictly phase-by-phase.
+
+```mermaid
+flowchart TD
+    P1["1. Foundation"] --> P2["2. Merchant Mgmt"]
+    P2 --> P3["3. Payment APIs"]
+    P3 --> P4["4. Payment Processing"]
+    P4 --> P5["5. Ledger"]
+    P5 --> P6["6. Refunds"]
+    P5 --> P7["7. Settlement"]
+    P6 --> P7
+    P7 --> P8["8. Reconciliation"]
+    P5 --> P9["9. Reporting"]
+    P1 -.can start alongside Phase 1.-> P10["10. Risk & Security"]
+    P4 --> P10
+    P9 --> P11["11. Performance"]
+    P8 --> P11
+    P11 --> P12["12. Production Infra"]
+    P10 --> P12
+```
+
+**What this graph makes visible that the table doesn't:** Phase 10 (Risk & Security) can genuinely start *alongside* Phase 1 — threat modeling, choosing an auth strategy, and setting up secrets management don't need the ledger to exist first — but it has a real hard dependency on Phase 4 before security testing can target actual payment flows. Phase 9 (Reporting) only needs the ledger (Phase 5), not refunds or settlement, so a team with spare capacity could build basic transaction reporting well before settlement logic (Phase 7) is finished. Phase 11 (Performance) is the graph's clearest bottleneck — it genuinely can't start in earnest until *both* reporting-adjacent functionality and reconciliation exist, because a performance test that doesn't yet exercise the reconciliation batch job (Part 15) isn't testing the system's real production load profile.
+
+**The practical use of drawing this out for a real team:** a small team (Part 22) planning sprints off Section 20.1's table alone might default to treating every phase as strictly sequential, leaving obvious parallelization (security work starting on day one, reporting starting well before settlement is done) on the table simply because the table's "Depends On" column doesn't make the *absence* of a dependency as visible as its presence.
 
 ---
 
@@ -2062,6 +2597,39 @@ erDiagram
 
 Every foreign key above points *up* toward `payments` or `merchants` — nothing in this schema allows editing `payments` or `merchants` retroactively based on a later `ledger_entries` or `payment_events` row; new facts add new rows, they never rewrite old ones. That one-directional, append-only shape is what makes the whole schema auditable.
 
+## 21.4 Worked Example: One Payment and One Refund, as Actual Ledger Rows [ILLUSTRATIVE]
+
+Section 21.2 defines debit/credit as "every financial event recorded as a matched pair." Here's what that actually looks like as real `ledger_entries` rows, for the same ₹1,000 payment (2% MDR, matching Part 3.2's nodal-account diagram) followed by a ₹300 partial refund.
+
+**Event 1 — the original ₹1,000 payment lands in the nodal account:**
+
+| id | payment_id | account | entry_type | amount_paise |
+|---|---|---|---|---|
+| e1 | pay_j4k5l6 | `nodal_account` | DEBIT | 100000 |
+| e2 | pay_j4k5l6 | `merchant_payable` | CREDIT | 98000 |
+| e3 | pay_j4k5l6 | `pa_revenue` | CREDIT | 2000 |
+
+*Debits: 100000. Credits: 98000 + 2000 = 100000. Balanced.* The nodal account (an asset) increases by the full ₹1,000; that same ₹1,000 splits into what the PA now owes the merchant (a liability, `merchant_payable`) and what the PA earned as its own fee (`pa_revenue`).
+
+**Event 2 — a ₹300 partial refund, netted against what's still owed to the merchant (not yet settled):**
+
+| id | payment_id | account | entry_type | amount_paise |
+|---|---|---|---|---|
+| e4 | pay_j4k5l6 | `merchant_payable` | DEBIT | 30000 |
+| e5 | pay_j4k5l6 | `nodal_account` | CREDIT | 30000 |
+
+*Debits: 30000. Credits: 30000. Balanced.* `merchant_payable` shrinks by ₹300 — the refund reduces what the PA still owes the merchant, rather than being clawed back after the fact — and the nodal account's cash shrinks by the same ₹300 as it leaves to go back to the customer. **[DESIGN CHOICE]** — this example doesn't reverse any portion of the ₹20 fee for the partial refund; whether a partial refund should proportionally reverse the fee is a merchant-agreement decision (Part 16), not a universal accounting rule, and a real implementation needs to make that choice explicitly rather than by accident.
+
+**Reading the final balances off all five rows — never stored directly, always derived (Part 21.2):**
+
+| Account | All Debits | All Credits | Net Balance |
+|---|---|---|---|
+| `nodal_account` | 100000 | 30000 | 70000 (₹700 — still held, pending settlement) |
+| `merchant_payable` | 30000 | 98000 | 68000 (₹680 — what the PA now owes this merchant) |
+| `pa_revenue` | 0 | 2000 | 2000 (₹20 — unaffected by the refund, per the design choice above) |
+
+**The check this whole example exists to demonstrate:** sum every debit across all five rows (100000 + 30000 = 130000) and sum every credit across the same five rows (98000 + 2000 + 30000 = 130000). They're equal — not approximately, exactly, because every amount here is an integer paise value (Part 1.6). This is Part 25.11's ledger invariant, `sum(all debit entries) == sum(all credit entries)`, shown holding across a realistic two-event sequence instead of asserted as an abstract rule.
+
 ---
 
 # PART 22 — Team Structure
@@ -2085,6 +2653,28 @@ Every foreign key above points *up* toward `payments` or `merchants` — nothing
 
 A very small team building an early prototype will naturally have one person wearing several of these hats at once — that's normal and expected at that stage. As the platform approaches handling real transaction volume, the roles around ledger correctness, security, and compliance in particular should not remain permanently understaffed.
 
+## Worked Example: Who Actually Gets Paged at 3 AM
+
+Part 13.2 defines the *metrics* a PAPG monitors. This is what actually happens when one of them crosses its alert threshold — the moment where "team structure" stops being an org chart and becomes a real, timed decision about who's responsible for what.
+
+**3:14 AM — the payment success rate for UPI specifically drops 40% below baseline (Part 13.2), and an alert fires.**
+
+```mermaid
+flowchart TD
+    Alert["3:14 AM: UPI success rate<br/>alert fires"] --> OnCall["SRE on-call<br/>(Part 13's primary responder)"]
+    OnCall --> Triage{"Is this OUR bug,<br/>or a bank/NPCI-side outage?"}
+    Triage -->|"Our deploy, ~20 min ago"| DevOps["DevOps Engineer:<br/>initiate rollback (Part 10.1's pipeline)"]
+    Triage -->|"External — NPCI/bank adapter down"| BackendOwner["Backend Engineer who owns<br/>the UPI adapter (Part 9.2): circuit-break it,<br/>confirm other rails unaffected"]
+    DevOps --> Verify["SRE confirms success rate<br/>recovers post-rollback"]
+    BackendOwner --> Verify
+    Verify --> Postmortem["Postmortem owned by SRE,<br/>reviewed by Architect"]
+    Postmortem -->|"If a compliance-reportable incident<br/>(Part 13.1's CERT-In 6-hour clock)"| Compliance["Compliance/Risk Specialist:<br/>file the required report, on the clock"]
+```
+
+**Why the triage question ("our bug vs. external outage") is the first branch, not an afterthought:** the two paths have completely different correct responses, and picking the wrong one wastes the most valuable resource in an incident — time. Rolling back a deploy does nothing if NPCI itself is degraded; circuit-breaking the UPI adapter and waiting for NPCI to recover does nothing if the actual cause was a bug in the team's own last deploy. This is precisely why the SRE role (Part 22's table) exists as the primary responder rather than routing every alert straight to whichever engineer happens to own the affected code — someone needs to own the triage question itself, fast, before the right specialist is even paged.
+
+**Why the Compliance/Risk Specialist appears at the *end* of this chain, not the start:** they're not who fixes the incident — they own a separate, real deadline that starts ticking the moment the incident is *noticed* (Part 13.1's CERT-In 6-hour window), regardless of how quickly the technical fix lands. An incident resolved technically in 20 minutes can still miss a compliance deadline if nobody loops in the person responsible for that separate clock — which is exactly why this role belongs in the escalation path at all, not just in a post-incident report distributed after the fact.
+
 ---
 
 # PART 23 — Cost & Infrastructure Thinking
@@ -2104,6 +2694,18 @@ A very small team building an early prototype will naturally have one person wea
 | **Security Services** | WAF, vulnerability scanning, secrets management, and audit tooling all typically carry their own cost |
 
 **The general principle:** the two biggest, easiest-to-underestimate cost drivers in a payments system specifically tend to be (a) database costs, because financial data legally often can't simply be deleted after a short retention window, and (b) observability/logging costs, because payment systems need unusually thorough logging for both debugging and audit purposes.
+
+## How Each Driver Actually Scales — Not Just What Drives It [ILLUSTRATIVE — relative growth *patterns* only; never treat the shapes below as real figures]
+
+Naming a cost driver (the table above) answers "what." It doesn't answer the more useful budgeting question: does this cost grow *with traffic*, and if so, how? Three genuinely different growth shapes hide inside that one question:
+
+| Growth Shape | What It Means | Which Drivers Actually Behave This Way |
+|---|---|---|
+| **Roughly linear with TPS** | Double the traffic, roughly double the cost | Compute (Part 9.8) — until autoscaling limits force a jump to a bigger instance tier, at which point it briefly behaves like the step-function shape below |
+| **Superlinear — grows faster than traffic, and never plateaus even if traffic does** | Cost keeps climbing even after transaction *volume* flattens out | **Database/ledger storage** (Part 9.4) — financial retention rules mean old data mostly can't be deleted, so storage cost is closer to *cumulative* transaction count than *current* TPS; **logging** (Part 13.2) — cost scales with request volume *and* with how many fields get logged per request, so a well-meaning "let's add more debug detail" change multiplies the existing volume-driven cost rather than adding to it linearly |
+| **Step-function — flat, then a sudden jump at a threshold** | Cost doesn't move for a while, then jumps discretely | **Kubernetes cluster overhead** (Part 9.8) — cost is roughly flat within a node-pool size, then jumps when a new node is added; **many security/compliance tooling tiers** (Part 12) — often priced in fixed tiers rather than metered by usage, flat until a volume threshold forces an upgrade to the next tier |
+
+**Why this distinction matters more than the driver list alone:** a team that budgets by assuming "cost roughly tracks TPS" will be blindsided specifically by database and logging costs, because neither one actually behaves that way — both can keep climbing even in a month where transaction volume is flat, simply because retained historical data and log volume are both still accumulating. This is the same "cost doesn't reset just because traffic did" pattern behind Part 23's own general principle above — it's just now visible as a growth *shape* difference, not only a naming difference.
 
 ---
 
@@ -2149,12 +2751,12 @@ A very small team building an early prototype will naturally have one person wea
 
 <div class="diagram-block">
   <img src="assets/images/pg_enterprise_animated_architecture.svg" alt="Animated enterprise-level PAPG architecture diagram" loading="lazy">
-  <p class="diagram-caption">The same architecture, animated, showing data flow direction between components.</p>
+  <p class="diagram-caption">The same architecture, animated, showing data flow direction between components. <a href="assets/images/pg_enterprise_animated_architecture.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
 
 <div class="diagram-block">
   <img src="assets/images/pg_microservices_system_architecture_animated.svg" alt="Animated microservices breakdown diagram" loading="lazy">
-  <p class="diagram-caption">A closer look at the microservice boundaries themselves.</p>
+  <p class="diagram-caption">A closer look at the microservice boundaries themselves. <a href="assets/images/pg_microservices_system_architecture_animated.svg" target="_blank" rel="noopener">Open full size ↗</a></p>
 </div>
 
 **Component-by-component explanation:**
@@ -2169,6 +2771,40 @@ A very small team building an early prototype will naturally have one person wea
 - **Event Bus:** Decouples services — the Payment Service doesn't need to know who's listening for its events, it just publishes them (Part 9.6).
 - **Settlement / Reconciliation / Reporting Services:** Consume events asynchronously to do their respective jobs without slowing down the real-time payment path.
 - **Databases/Cache/Storage:** The persistence layer underneath everything (Part 9.4, 9.5).
+
+### Worked Example: One Payment, Traced Through Every Box Above, With Realistic Timing
+
+The component list above describes each box statically. Here's the same architecture with one real-feeling request moving through it — a ₹2,199 card payment — so the static diagram and the dynamic request path are visibly the same thing, viewed two ways.
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    participant CDN as CDN/WAF
+    participant LB as Load Balancer
+    participant GW as API Gateway
+    participant Auth as Auth Service
+    participant Pay as Payment Service
+    participant Ledger
+    participant Risk
+    participant Bus as Event Bus
+    participant Settle as Settlement Service
+
+    Customer->>CDN: Loads checkout page (~40ms)
+    CDN->>LB: Static assets served from edge; API calls forwarded
+    LB->>GW: Routes POST /v1/payments (Part 18.2)
+    GW->>Auth: Validates API key (~5ms, Part 9.3)
+    GW->>Pay: Forwards authenticated request
+    Pay->>Risk: Real-time score request (Part 7.11, ~15ms)
+    Risk-->>Pay: APPROVE
+    Pay->>Pay: Routes to card adapter (Part 9.2), runs 3DS (Part 7.5)
+    Pay->>Ledger: Writes debit/credit pair on authorization (Part 21.4)
+    Pay->>Bus: Publishes payment.success event (Part 9.6)
+    Bus->>Settle: Consumed asynchronously — does NOT block the response
+    Pay-->>Customer: Response + webhook, ~1.8s total from tap to confirmation
+    Note over Settle: Settlement doesn't run now — it runs<br/>on its own batch schedule, next business day (Part 16)
+```
+
+**What this diagram makes visible that the static component list doesn't:** everything up to and including the Ledger write and the Event Bus publish happens on the **synchronous, customer-waiting path** — roughly 1.8 seconds, start to finish. Settlement, reconciliation, and reporting are drawn as consumers of the *same* event, but running completely off to the side, on their own schedule, exactly matching Part 4.1.1's message-flow-vs-money-flow distinction: the customer's 1.8-second experience is the message flow; the settlement service picking up that event hours or a day later is the money flow actually catching up.
 
 ## 24.1 The Whole Guide, as One Map
 
@@ -2250,6 +2886,8 @@ For each area, representative test cases with their **testing intent** explained
 
 ## 25.9 Settlement
 - Settlement batch net amount = sum of gross transaction amounts minus fees minus refunds in the period, exactly. *Intent: catches any silent miscalculation before real money moves to a merchant's real bank account.*
+- A merchant under a configured rolling reserve (Part 16.3) has the reserve percentage withheld from every settlement batch, and the withheld amount is released automatically once its holdback period passes with no claim against it. *Intent: confirms the reserve is actually enforced per-batch, not just documented as a merchant agreement term nobody checks programmatically.*
+- A chargeback filed against a merchant with funds currently held in rolling reserve deducts from the reserve first, before touching that merchant's next regular settlement payout. *Intent: confirms the reserve is functioning as the buffer it's meant to be, not sitting inert while chargebacks are deducted from unrelated future settlements instead.*
 
 ## 25.10 Reconciliation
 - A transaction present in the bank's settlement file but missing internally → flagged as a mismatch requiring investigation, not silently ignored. *Intent: this is the actual safety net that catches every "lost webhook" scenario across the whole system.*
@@ -2262,10 +2900,13 @@ For each area, representative test cases with their **testing intent** explained
 
 ## 25.13 API (General Contract)
 - Every documented error response actually matches the documented shape and HTTP status code. *Intent: confirms client integrations built against the docs won't break unexpectedly.*
+- Paginate through a list endpoint (Part 18.5) while new rows are actively being inserted between requests → no row is skipped or duplicated across pages. *Intent: a test against a static, non-changing dataset would pass even with a broken offset-based implementation — this is the test that actually exercises the reason cursor-based pagination was chosen over the more familiar `page=N` style.*
 
 ## 25.14 Security
 - Attempting SQL injection via a search/filter field → safely rejected/escaped, no query manipulation possible. *Intent: standard baseline security regression test.*
 - A webhook signature is intentionally tampered with → the receiver-side verification (documented for merchants) would reject it — verify the signing mechanism itself produces a signature that changes if the payload changes at all.
+- After a "save this card" flow completes (Part 12.1's tokenization worked example), query the full database for the raw 16-digit PAN → it is not found anywhere, in any table, in any form. *Intent: this is the single test that actually proves tokenization is implemented, rather than just documented as a design intention — a schema that has a `card_token` column but a developer who also logged the raw card number during debugging has not actually achieved the property this test checks for.*
+- A merchant previously onboarded cleanly is newly matched by a scheduled sanctions/PEP re-screening run (Part 7.2, Part 8 scenario 23) → new payment initiation for that merchant is blocked immediately, without the system attempting to auto-reverse any of that merchant's already-settled historical transactions. *Intent: confirms AML monitoring is continuous, not a one-time onboarding gate, and that the system's automatic response stops at "block new activity" rather than overreaching into a compliance/legal decision it isn't authorized to make unilaterally.*
 
 ## 25.15 Performance
 - Sustained load at the target TPS for at least the length of a realistic peak traffic window (not just a few seconds) → P99 latency and error rate stay within defined targets throughout. *Intent: short load-test bursts hide problems (like connection pool exhaustion) that only appear under sustained load.*
@@ -2280,13 +2921,16 @@ For each area, representative test cases with their **testing intent** explained
 | Term | Simple Meaning | Technical Meaning | Example | Where Used |
 |---|---|---|---|---|
 | **Acquirer** | The bank on the merchant's side | The bank/institution that receives interbank credit and routes it toward the PA/merchant | ICICI Bank holding a PA's nodal account | Part 2, 3 |
+| **AFA (Additional Factor of Authentication)** | A second proof beyond just the card number | RBI's mandatory second authentication factor for card-not-present transactions, which the global 3D Secure protocol happens to satisfy | An OTP or bank-app approval required after entering card details online | Part 7.5 |
 | **Authorization** | The bank saying "yes, this can proceed" and holding the money | Approval and provisional fund-blocking step, distinct from capture | Card auth approved before capture | Part 4, 9.5 |
 | **Backpressure** | Slowing down instead of collapsing | Deliberately rejecting/delaying new work when a system is overloaded | Rejecting new requests once a queue passes a threshold | Part 14 |
+| **Bank Adapter** | The piece of code that talks to one specific bank/rail | An implementation of a common internal interface (authorize/capture/checkStatus/refund) that absorbs one rail's specific wire format so the core engine never has to | A UPI Adapter and a Card Network Adapter both implementing the same internal contract differently underneath | Part 9.2 |
 | **BBPS** | A standard way to pay any registered bill | Bharat Bill Payment System, operated by NPCI | Paying an electricity bill through any BBPS-enabled app | Part 2 |
 | **Capture** | Actually taking the held money | The second step of a card transaction, moving funds after authorization | Merchant captures ₹999 after shipping the order | Part 4 |
 | **Chargeback** | The bank forces your money back to the customer | A dispute-driven, issuer-initiated forced reversal | Customer disputes a charge with their bank, bank reverses it | Part 3, 7.12 |
 | **Circuit Breaker** | Stop calling something that's clearly broken | A pattern that stops calls to a failing dependency after a failure threshold | Payment service stops calling a hung bank adapter | Part 13 |
-| **Correlation ID** | A single ID to trace one request everywhere | A unique identifier attached to a request and propagated through every service it touches, for tracing | Following one payment's journey across five microservices in logs | Part 17-equivalent monitoring concept |
+| **CoFT (Card-on-File Tokenisation)** | India's rule that "save this card" can't store the real card number | Mandatory since Oct 2022 — only the card issuer/network may retain the real PAN/CVV/expiry for future use; everyone else stores a token instead | A checkout's "save card for next time" backed by a network token, not the raw card number | Part 12.1 |
+| **Correlation ID** | A single ID to trace one request everywhere | A unique identifier attached to a request and propagated through every service it touches, for tracing | Following one payment's journey across five microservices in logs | Part 13.2 |
 | **Debit / Credit** | Money out / money in | The two matched sides of every double-entry ledger record | ₹1,000 debited from nodal, ₹1,000 credited to merchant payable | Part 21 |
 | **Dispute** | A formal disagreement about a transaction | The managed process around a contested payment | Merchant vs. customer disagreement over delivery | Part 3, 7.12 |
 | **Escrow / Nodal Account** | A safe holding account for customer money | An RBI-regulated ring-fenced account a PA must use to hold customer funds before settlement | Customer's ₹1,000 sits here overnight before merchant payout | Part 3 |
@@ -2301,15 +2945,19 @@ For each area, representative test cases with their **testing intent** explained
 | **PCI DSS** | Card-data security rulebook | Payment Card Industry Data Security Standard | Applies to any system storing/processing card numbers | Part 12 |
 | **PG (Payment Gateway)** | The technology that routes your payment | A software layer that captures, encrypts, and routes payment requests, never holding funds | The checkout API/SDK | Part 3 |
 | **PSP** | Umbrella term for a payment company | Any entity offering payment services — may be a PG, a PA, or both | "OpenPAPG is a PSP" | Part 2 |
+| **PSP Bank** | The licensed bank behind a UPI app | A bank with its own direct NPCI connection, authorized to issue VPAs, that a TPAP operates on top of | The sponsoring bank behind a consumer UPI app | Part 2.4 |
 | **RBI** | India's top financial regulator | Reserve Bank of India | Issues the PA license | Part 2 |
 | **Reconciliation** | Double-checking the books agree | Comparing internal and bank-side records for mismatches | Nightly job comparing 50,000 transactions | Part 15 |
 | **Refund** | Giving completed payment money back | Returning some/all of a successful transaction's funds | Customer returns a product | Part 4, 7.6 |
 | **Reversal** | Cancelling an unfinished payment | Cancelling before funds fully move (e.g., voiding an authorization) | Order cancelled before card capture | Part 4, 7.6 |
+| **Rolling Reserve** | Money held back "just in case" | A percentage of a settlement withheld for a defined period as a buffer against future refunds/chargebacks, released if unclaimed | 10% of a travel merchant's payout held for 90 days | Part 16.3 |
 | **RuPay** | India's own card network | NPCI-operated domestic card network, an alternative to Visa/Mastercard | A RuPay debit card | Part 2 |
 | **Settlement** | Handing the final money to the merchant | Moving net funds from the nodal account to the merchant's real account | Next-day payout of ₹1,470 | Part 24 |
 | **Sub-merchant** | A smaller seller under a bigger platform | An entity onboarded through a parent marketplace/platform | An individual shop inside a larger marketplace | Part 3 |
 | **Tokenization** | Replacing sensitive data with a safe stand-in | Substituting a card number with a non-sensitive reference token | Card number never stored outside the vault | Part 12 |
+| **TPAP (Third-Party Application Provider)** | The app you actually download, not a bank | A company operating a UPI app on top of a partner PSP Bank's license and NPCI connection, without one of its own | Google Pay, PhonePe | Part 2.4 |
 | **TPS** | Transactions per second | The core payments throughput metric | "This system handles 500 TPS" | Part 14 |
+| **UDIR (Unified Dispute and Issue Resolution)** | NPCI's own complaint-handling system for UPI | A centralized, API-driven platform for raising/tracking UPI disputes, on NPCI's own fixed TAT schedule | A customer's failed-but-debited UPI transaction, auto-reversed within NPCI's TAT | Part 7.12 |
 | **UPI** | India's instant bank-to-bank payment system | Unified Payments Interface, run by NPCI | Paying `name@bank` directly | Part 2 |
 | **Webhook** | An automatic "here's what happened" message to your server | A server-to-server, event-driven HTTP notification | `payment.success` sent to the merchant's backend | Part 4, 7.7 |
 
@@ -2321,10 +2969,11 @@ For each area, representative test cases with their **testing intent** explained
 
 ```text
 Stage 1: Payment Fundamentals (Parts 1–3)
-   ↓  What to learn: money movement, PG vs PA, core vocabulary
+   ↓  What to learn: money movement, PG vs PA, core vocabulary, the paise invariant (Part 1.6)
    ↓  Why: everything else depends on these being solid
    ↓  Prerequisite: none
-   ↓  Exercise: explain PG vs PA to someone else in your own words, using the tea-stall example
+   ↓  Exercise: explain PG vs PA to someone else in your own words, using the tea-stall example —
+   ↓             then explain why 0.1 + 0.2 not equaling 0.3 in code is a payments problem, not just a curiosity
    ↓  Outcome: you can correctly use every term in Part 3's vocabulary table
 
 Stage 2: Indian Payment Ecosystem (Part 2, revisited deeper)
@@ -2412,6 +3061,19 @@ Stage 13: Advanced Payment Engineering
    ↓  Outcome: you're ready for Part 29's Project-Building Track with real depth behind you
 ```
 
+## 27.1 Realistic Time Investment, by Background [ILLUSTRATIVE — highly dependent on individual pace and prior exposure]
+
+The stage list above says *what* to learn and *why*, but deliberately doesn't say *how long* — because that genuinely differs by who's reading. A rough, honest range, assuming focused study rather than passive reading:
+
+| Reader Background | Stages 1–3 (Fundamentals) | Stages 4–8 (Build & Test) | Stages 9–13 (Harden & Scale) |
+|---|---|---|---|
+| **Complete beginner, no tech background** | 1–2 weeks — this is genuinely new vocabulary and mental models, not just new syntax | Largely conceptual rather than hands-on; 2–3 weeks to follow the logic without necessarily writing the code | 1–2 weeks, conceptual |
+| **Junior developer, new to payments** | 3–5 days — technical concepts are familiar, the *domain* isn't | 4–8 weeks, hands-on, if actually building something alongside reading (Part 29) | 2–4 weeks |
+| **Experienced backend engineer, new to payments specifically** | 1–2 days | 2–4 weeks, hands-on — the slow part is domain-specific edge cases (Part 8), not the engineering itself | 1–2 weeks |
+| **QA/SDET, any experience level** | 3–5 days | Stage 8 (Part 11, 25) will feel fastest of the group; Stages 4–7 take longer since building isn't the primary skill being exercised | 1–2 weeks, with Stage 9 (Security) and Stage 12 (Production) likely the most naturally engaging |
+
+**Why this table exists at all, given how approximate it obviously is:** the single most common way self-paced technical learning stalls out is an unstated, unrealistic expectation ("I should finish this in a weekend") colliding with reality, and the disappointment causing someone to quit rather than adjust the plan. A rough, honest range — even a wide one — is more useful than no estimate, specifically because it's calibrated against *why* each stage takes as long as it does (new vocabulary vs. hands-on building vs. domain-specific edge cases), not just a number pulled from nowhere.
+
 ---
 
 # PART 28 — Research Methodology: How to Verify Anything in This Guide (or Learn More)
@@ -2440,6 +3102,18 @@ This guide labels every claim (`[REGULATORY]`, `[INDUSTRY]`, `[TECHNICAL]`, `[IL
 - **An illustrative example** (marked `[ILLUSTRATIVE]`) is fictional, used purely to make an abstract idea concrete — never treat a specific number, name, or API response shown as `[ILLUSTRATIVE]` in this guide as real.
 
 **Prioritize primary, authoritative sources over blog posts and SEO-optimized articles** — third-party summaries are convenient but are frequently outdated or subtly wrong, especially for anything regulatory, where the actual rule may have been amended since the article was written.
+
+## 28.3 Worked Example: Verifying One Claim, Start to Finish
+
+Section 28.2 describes the *categories* of source. Here's what actually applying that process looked like for one real claim in this guide — Part 2.6's discussion of MDR on UPI, which for a long time correctly read as "a live policy area, not settled history."
+
+1. **Start from the label, not the content.** The claim was tagged `[REGULATORY — this specific area is actively evolving; verify the current position directly at rbi.org.in before citing]`. That label is itself an instruction: don't just repeat this from memory, go check.
+2. **Search broadly first, then narrow toward primary sources.** An initial search surfaced a mix of news coverage and financial-advisory blog posts reporting a new MDR framework — useful as a signal that something had changed, but exactly the "secondary source" category 28.2 warns needs corroboration before citing.
+3. **Find the actual primary document.** Among the results was a direct PDF from `financialservices.gov.in` — India's Department of Financial Services — titled an FAQ on "Merchant Discount Rate (MDR) on Select UPI (P2M) Transactions." That's the government source Part 28.1's table points to for exactly this kind of question, not a summary of it.
+4. **Cross-check the specific numbers across multiple independent secondary sources**, since a single article can misreport a figure. Several independent outlets agreed on the same core numbers (0.4% MDR, ₹2,000 threshold, ₹300 cap above ₹75,000) — convergence across independently-written sources is a reasonable (though not perfect) confidence signal when you can't spend equal effort fully parsing every primary PDF yourself.
+5. **Update the guide's own label to match what's now actually known** — from "a live policy area" to a dated, sourced framework with a specific effective date (15 October 2026), while keeping a narrower, still-honest caveat: the *exemption thresholds* could still be revised by a future circular, even though the framework's existence is no longer in question.
+
+**The mistake this process is designed to catch:** taking the first search result's summary at face value and updating the guide's *number* without updating its *confidence level* to match. A claim that was genuinely uncertain six months ago and is now a dated, government-published framework needs its label to change too — not just its content — because the label is what tells the next reader how much independent verification they still owe it.
 
 ---
 
@@ -2474,7 +3148,7 @@ Performance (Part 14)
   ↓
 Infrastructure (Parts 9.8–9.9, 10)
   ↓
-Observability (Part 17-equivalent concepts referenced throughout Parts 13, 16)
+Observability (Part 13.2)
   ↓
 Pilot (a small, controlled first real or sandboxed rollout)
   ↓
@@ -2494,6 +3168,15 @@ Everything in this guide — including `openpapg-platform`, if you build it foll
 But actually **holding and moving real customers' real money** is a different threshold entirely — it requires, at minimum: the RBI Payment Aggregator authorization described in Part 3 (a real legal license, with real net-worth and compliance requirements that must be verified against current RBI publications, not assumed from this guide); a real nodal bank account relationship with a scheduled commercial bank; genuine PCI DSS compliance if handling card data; a real compliance/legal function (Part 22); and production-grade security, reliability, and audit practices that go well beyond what any single learning guide can certify as "done."
 
 **A tutorial-quality implementation is not automatically suitable for handling real customer funds, no matter how well it follows this guide.** If the goal ever shifts from "learn how this works" to "actually launch a business that moves real money," the next real step isn't more code — it's talking to a compliance/legal professional about the RBI authorization process specifically, before writing another line of production payment logic.
+
+**Concrete signals that you've actually crossed that line, not just an abstract warning:** any one of these being true is a reason to stop and talk to a compliance/legal professional *before* the next commit, not after:
+- A real payment is being accepted from someone who isn't you or a defined internal test account.
+- Real customer PII (an actual name, phone number, KYC document) is stored — not synthetic test data generated for the purpose.
+- Anyone outside your immediate test team can initiate a real payment through it, even a friend "just trying it out."
+- Real bank account credentials or a live merchant/API key (not sandbox/test-mode credentials) are configured anywhere in the system, including a `.env` file nobody's reviewed recently.
+- You've started describing the project to anyone — users, an investor, a potential co-founder — as "live" rather than "in development" or "sandboxed."
+
+None of these individually means you've broken a rule — a sandboxed test transaction using a payment provider's own test-mode credentials satisfies none of them and is exactly what 29.3's Step 1 recommends. They're a checklist for noticing the moment a learning project quietly turns into something that needs the real authorization this section describes, since that transition rarely announces itself with a single dramatic event — it's usually one small, reasonable-seeming step (a friend asks to try it with a real card "just this once") that crosses the line without anyone deciding to cross it on purpose.
 
 ## 29.3 Where to Start, Practically
 
@@ -2526,23 +3209,25 @@ Every `[REGULATORY]`-labeled claim made across Parts 1–29 is collected here in
 
 | Regulation / Rule | Authority | Applies To | Core Requirement | Impact if Ignored | Guide Part | Verify Before Citing |
 |---|---|---|---|---|---|---|
-| RBI (Regulation of Payment Aggregators) Directions, 2025 | RBI | Payment Aggregators (PA-O / PA-P / PA-CB) | Authorization required to operate as a PA; ₹15cr net worth at application, ₹25cr within 2 years; consolidated framework replacing the 2020–21 guidelines | Operating as an unauthorized PA; miscalculating capital-adequacy compliance | 3.1, 3.2 | rbi.org.in |
+| RBI (Regulation of Payment Aggregators) Directions, 2025 | RBI | Payment Aggregators (PA-O / PA-P / PA-CB) | Authorization required to operate as a PA; ₹15cr net worth at application (computed under the Companies Act, CCPS included, DTA excluded), ₹25cr within 2 years; application deadline 31 Dec 2025, wind-down-if-missed deadline 28 Feb 2026 — both now in the past | Operating as an unauthorized PA past the wind-down deadline; miscalculating capital-adequacy compliance by including excluded asset types | 3.1, 3.2 | rbi.org.in |
+| NPCI 30% TPAP market-share cap | NPCI | TPAPs (UPI apps without their own direct NPCI connection) | No single TPAP may exceed 30% of overall UPI transaction volume (rolling 3-month average); compliance deadline extended twice, now 31 Dec 2026 | Assuming the current TPAP duopoly (>85% combined share) is a permanent structural fact when it's an actively-extended, unresolved rule | 2.4 | npci.org.in |
 | Escrow / nodal account rules | RBI | Payment Aggregators | Customer funds held in a ring-fenced escrow account at a scheduled commercial bank; interest limited to the "core portion" (26-fortnight lowest-balance average); no PA operational spending from the account | Commingling customer funds with operating funds; miscalculating permissible interest | 3.2 | rbi.org.in |
-| Payment and Settlement Systems Act, 2007 (incl. Section 10A) | RBI / Government of India | Payment system operators generally; Section 10A specifically covers MDR | Legal basis for RBI's authority to regulate payment systems; Section 10A mandates zero MDR on RuPay debit and UPI transactions | Charging a merchant MDR on an instrument where it's legally prohibited | 2.6, 3.1 | rbi.org.in |
+| Payment and Settlement Systems Act, 2007 (incl. Section 10A) | RBI / Government of India | Payment system operators generally; Section 10A specifically covers MDR | Legal basis for RBI's authority to regulate payment systems; Section 10A mandates zero MDR on RuPay debit and UPI P2P transactions | Charging a merchant MDR on an instrument where it's legally prohibited (P2P, or P2M ≤ ₹2,000) | 2.6, 3.1 | rbi.org.in |
+| UPI Merchant Discount Rate (MDR) Framework, 2026 | Ministry of Finance / Dept. of Financial Services | Merchants, PAs, banks, UPI apps | Effective 15 Oct 2026: 0.4% MDR on UPI P2M transactions above ₹2,000 (capped at ₹300 for amounts ≥ ₹75,000), flat ₹5 for essential sectors, small merchants (<₹1 lakh/month) exempt, P2P and mandates/AutoPay unaffected, cost may not be passed to consumers | Hardcoding any UPI instrument's MDR as a permanent zero (or any fixed rate) in application logic rather than merchant-configurable, date-versioned data | 2.6, 16.1 | financialservices.gov.in |
 | UDIR (Unified Dispute and Issue Resolution) | NPCI | UPI-participating banks, PSPs, TPAPs | UPI complaints/disputes must be raised and tracked through NPCI's own centralized platform, on NPCI's own TAT schedule | Building an ad-hoc dispute process that silently drifts out of sync with the network's authoritative dispute state | 7.12 | npci.org.in |
 | Card-on-File Tokenisation (CoFT) mandate | RBI | Merchants, PAs, PGs — anyone in the card transaction chain except the issuer/network | Since 1 Oct 2022, raw card number/CVV/expiry cannot be stored for recurring/future use by any party except the card issuer or network | Storing raw card data for a "save this card" feature — a direct compliance violation, not just a security weakness | 12.1 | rbi.org.in |
 | Additional Factor of Authentication (AFA) / 3D Secure | RBI | Card-not-present transactions | A second authentication factor is mandatory beyond the card number itself | Approving a card-not-present transaction on card data alone | 7.5 | rbi.org.in |
 | Digital Payments — E-Mandate Framework | RBI | Recurring-payment mandates (NACH and UPI AutoPay alike) | First debit under a mandate requires full AFA; subsequent debits below the threshold don't, but require advance customer notification and a working cancellation path | Silently debiting a customer without the required pre-debit notice, even where AFA itself is legitimately skipped | 7.5 | rbi.org.in |
-| PCI DSS | PCI Security Standards Council (industry body, not a government regulator) | Any system that stores, processes, or transmits card data | A defined set of security controls over the cardholder data environment | Non-compliance can mean loss of the ability to process card payments at all, independent of any RBI action | 12.1 | pcisecuritystandards.org |
+| PCI DSS v4.0.1 | PCI Security Standards Council (industry body, not a government regulator) | Any system that stores, processes, or transmits card data | v4.0.1 is the sole valid version (v3.2.1 retired 31 Dec 2024); all future-dated requirements became mandatory 31 Mar 2025, including MFA for all CDE access (Req 8.4) and documented/authorized payment-page scripts (Req 6.4.3) | Non-compliance can mean loss of the ability to process card payments at all, independent of any RBI action | 12.1 | pcisecuritystandards.org |
 | RTGS on ISO 20022 | RBI | High-value interbank transfers | RTGS has run on ISO 20022-formatted messaging since its 2013 system upgrade | Assuming RTGS integration requires a legacy proprietary format when it's actually been ISO 20022 for over a decade | 17.4 | rbi.org.in |
 | NEFT/retail-rail ISO 20022 migration | RBI | RBI-operated retail payment systems | A directed migration of RBI's own operated systems to ISO 20022 formatting | Building a bank-adapter data model too flat (a single narration string) to hold the structured fields the migration introduces | 17.4 | rbi.org.in |
 | Business continuity / DR obligations for PAs | RBI | Authorized Payment Aggregators | A board-approved BCP/DR policy and periodic information-systems/cybersecurity audit, reportable to RBI | Treating DR as a purely internal SRE concern with nothing an external auditor can ask to see evidence of | 13.1 | rbi.org.in |
 | Storage of Payment System Data (data localization) | RBI | All authorized Payment System Operators | Entire payment-system data (transaction details, payment-sensitive data, credentials) stored only on systems located in India | Choosing a non-India cloud region for any payment data, regardless of which provider | 9.9 | rbi.org.in |
-| Digital Personal Data Protection (DPDP) Act, 2023 | Data Protection Board of India (under MeitY) | Any Data Fiduciary processing personal data, including a PAPG | Consent + plain-language notice for consent-based processing, purpose limitation, data-principal rights (access/correction/erasure), breach notification to the Board and affected individuals | Treating RBI security compliance as automatically covering data-privacy obligations — they are separate regimes | 12.3 | meity.gov.in |
+| Digital Personal Data Protection (DPDP) Act, 2023 + Rules, 2025 | Data Protection Board of India (under MeitY) | Any Data Fiduciary processing personal data, including a PAPG | Rules notified 13 Nov 2025; phased effect — Board established immediately, Consent Manager rules from 13 Nov 2026, core Data Fiduciary obligations (consent, rights fulfillment, breach notification) enforceable from 13 May 2027 | Treating "not yet in Phase 3" as "safe to ignore while building," or treating RBI security compliance as automatically covering data-privacy obligations — both are separate regimes/timelines | 12.3 | meity.gov.in |
 | Grievance redressal / nodal officer requirement | RBI | Authorized Payment Aggregators | A designated, published officer for customer/merchant grievances, with a defined escalation matrix | A support inbox with no formally accountable owner or escalation path | 3.2 | rbi.org.in |
 | Outsourcing risk management | RBI | Authorized Payment Aggregators using third-party vendors | The PA remains accountable for a vendor's data security and service quality even when a function is outsourced | Treating a vendor's failure as the vendor's compliance problem rather than the PA's own | 3.2 | rbi.org.in |
 | RBI KYC Master Direction / PMLA AML obligations | RBI / FIU-IND | Payment Aggregators (merchant KYC), banks | Risk-based customer due diligence, beneficial-ownership identification, sanctions/PEP screening, ongoing transaction monitoring, STR filing to FIU-IND when required | Onboarding a merchant on identity checks alone with no ongoing monitoring, or failing to file a required STR | 7.2 | rbi.org.in |
-| CERT-In cybersecurity incident reporting | CERT-In (under the IT Act, 2000, Section 70B) | Service providers, intermediaries, body corporates — explicitly including digital payment systems | Mandatory reporting of defined cybersecurity incident categories within 6 hours of noticing them | Missing the 6-hour window because no pre-built reporting path exists — a separate, harder deadline than RBI's own incident processes | 13.1 | cert-in.org.in |
+| CERT-In cybersecurity incident reporting | CERT-In (under the IT Act, 2000, Section 70B) | Service providers, intermediaries, body corporates — explicitly including digital payment systems | Mandatory reporting of 20 defined cybersecurity incident categories within 6 hours of noticing them; plus 180-day log retention in India and NIC/NPL clock synchronization | Missing the 6-hour window because no pre-built reporting path exists (penalty: up to 1 year imprisonment and/or a ₹1 lakh fine under Section 70B(7) — not ₹1 crore, a figure some secondary sources misreport) — a separate, harder deadline than RBI's own incident processes | 13.1 | cert-in.org.in |
 
 ## 30.3 What's Deliberately Not in This Table
 

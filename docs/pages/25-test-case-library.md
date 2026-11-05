@@ -37,6 +37,8 @@ For each area, representative test cases with their **testing intent** explained
 
 ## 25.9 Settlement
 - Settlement batch net amount = sum of gross transaction amounts minus fees minus refunds in the period, exactly. *Intent: catches any silent miscalculation before real money moves to a merchant's real bank account.*
+- A merchant under a configured rolling reserve (Part 16.3) has the reserve percentage withheld from every settlement batch, and the withheld amount is released automatically once its holdback period passes with no claim against it. *Intent: confirms the reserve is actually enforced per-batch, not just documented as a merchant agreement term nobody checks programmatically.*
+- A chargeback filed against a merchant with funds currently held in rolling reserve deducts from the reserve first, before touching that merchant's next regular settlement payout. *Intent: confirms the reserve is functioning as the buffer it's meant to be, not sitting inert while chargebacks are deducted from unrelated future settlements instead.*
 
 ## 25.10 Reconciliation
 - A transaction present in the bank's settlement file but missing internally → flagged as a mismatch requiring investigation, not silently ignored. *Intent: this is the actual safety net that catches every "lost webhook" scenario across the whole system.*
@@ -49,10 +51,13 @@ For each area, representative test cases with their **testing intent** explained
 
 ## 25.13 API (General Contract)
 - Every documented error response actually matches the documented shape and HTTP status code. *Intent: confirms client integrations built against the docs won't break unexpectedly.*
+- Paginate through a list endpoint (Part 18.5) while new rows are actively being inserted between requests → no row is skipped or duplicated across pages. *Intent: a test against a static, non-changing dataset would pass even with a broken offset-based implementation — this is the test that actually exercises the reason cursor-based pagination was chosen over the more familiar `page=N` style.*
 
 ## 25.14 Security
 - Attempting SQL injection via a search/filter field → safely rejected/escaped, no query manipulation possible. *Intent: standard baseline security regression test.*
 - A webhook signature is intentionally tampered with → the receiver-side verification (documented for merchants) would reject it — verify the signing mechanism itself produces a signature that changes if the payload changes at all.
+- After a "save this card" flow completes (Part 12.1's tokenization worked example), query the full database for the raw 16-digit PAN → it is not found anywhere, in any table, in any form. *Intent: this is the single test that actually proves tokenization is implemented, rather than just documented as a design intention — a schema that has a `card_token` column but a developer who also logged the raw card number during debugging has not actually achieved the property this test checks for.*
+- A merchant previously onboarded cleanly is newly matched by a scheduled sanctions/PEP re-screening run (Part 7.2, Part 8 scenario 23) → new payment initiation for that merchant is blocked immediately, without the system attempting to auto-reverse any of that merchant's already-settled historical transactions. *Intent: confirms AML monitoring is continuous, not a one-time onboarding gate, and that the system's automatic response stops at "block new activity" rather than overreaching into a compliance/legal decision it isn't authorized to make unilaterally.*
 
 ## 25.15 Performance
 - Sustained load at the target TPS for at least the length of a realistic peak traffic window (not just a few seconds) → P99 latency and error rate stay within defined targets throughout. *Intent: short load-test bursts hide problems (like connection pool exhaustion) that only appear under sustained load.*

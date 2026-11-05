@@ -69,4 +69,27 @@ Every part of this guide is really just zooming into different pieces of this on
 | **RBI** | Reserve Bank of India — India's central bank and the top financial regulator. |
 | **Payment Processor** | The technology system (often *is* the PG/PA) that executes and tracks a transaction from start to finish. |
 
+## 1.6 The Paise Invariant: Why Money Is Never Stored as a Decimal
+
+Section 1.2 described a payment as "a number going down here, a number going up there." Before this guide uses that idea to build anything, one detail about *how* that number is stored has to be settled — because the obvious way most programming languages represent decimal numbers turns out to be unsafe for money, for a concrete, reproducible reason, not a theoretical one.
+
+**[TECHNICAL] Try this in almost any programming language's console — JavaScript, Python, Java's `double`, it doesn't matter which:**
+```text
+> 0.1 + 0.2
+0.30000000000000004
+```
+That's not a bug specific to one language. It's how binary floating-point numbers (the IEEE 754 standard nearly every language uses for decimals) work. Computers store numbers in binary, and just like ⅓ has no exact, finite decimal representation, most decimal fractions — including something as simple as 0.1 — have no exact, finite *binary* representation. The computer silently stores the closest approximation it can, and that tiny error is now sitting inside every calculation that touches the value.
+
+**Why "tiny" is not "harmless" in a payments system:** a rounding error of a fraction of a paisa is invisible in one transaction. Sum it across millions of transactions a day, across fee calculations, splits, and refunds, and a PAPG's own books quietly stop balancing against the bank's — for a root cause that can take days to trace back to a data type, because nothing in the code looks obviously wrong.
+
+**The rule this guide uses everywhere, starting now:** every monetary amount is stored as an **integer count of the smallest currency unit** — paise for INR (₹1 = 100 paise), cents for USD — never as a float, a double, or a string parsed back into either for arithmetic. ₹999.00 is stored and computed as the integer `99900`. This single rule is why Part 18's API examples show `"amount": 99900` instead of `"amount": 999.00`, and why Part 21's schema defines every amount column as `amount_paise BIGINT`, never `DECIMAL` or `FLOAT`.
+
+| Wrong | Right | Why |
+|---|---|---|
+| `amount: 999.00` stored/computed as a float | `amount_paise: 99900` stored/computed as an integer | Floats accumulate rounding error across repeated arithmetic; integers don't. |
+| Calculating a 2% fee as `amount * 0.02` in floating point | Calculating in integer paise, then applying one defined, tested rounding rule (e.g., round-half-up) at the final step | The *rounding rule* needs to be one explicit, tested piece of logic — not whatever a float happens to do by default. |
+| Storing an amount as a display string and parsing it back for math | Computing exclusively in integer paise; formatting to a decimal string only at the moment of display | Parsing back and forth between string and float reintroduces the same precision problem at every conversion. |
+
+This is the first of several invariants this guide treats as non-negotiable for any real financial system, alongside the ledger's append-only rule (Part 21.2) and the state machine's transition rules (Part 5.3). Get any one of these three wrong, and the system can pass every test that doesn't specifically target the invariant — right up until it silently loses track of real money in production.
+
 ---

@@ -68,4 +68,38 @@ papg-automation/
 
 **Idempotency and retry testing specifically:** every payment-related test suite should include explicit tests that (a) send the same idempotency key twice and confirm one result, (b) simulate a timeout and confirm the correct `PENDING` handling, and (c) simulate duplicate webhook delivery and confirm no double-processing — these are the tests most teams forget, and exactly the ones that catch the bugs described in Part 8.
 
+## 11.3 The Pyramid, by Actual Count [ILLUSTRATIVE]
+
+Section 11.1's pyramid shows *shape* — more at the bottom, fewer at the top. Here's what that shape actually looks like as real test counts for a mid-size PAPG codebase, so "most numerous" and "fewest" have concrete numbers behind them:
+
+| Layer | Illustrative Test Count | Typical Run Time (full suite) | Runs |
+|---|---|---|---|
+| Unit | ~2,000 | under 2 minutes | Every commit, every PR |
+| API / Integration | ~450 | 5–10 minutes | Every PR, pre-merge |
+| Contract | ~60 | 2–3 minutes | Every PR, pre-merge |
+| End-to-End | ~40 | 20–30 minutes | Pre-deploy, not every PR |
+| Performance / Security / Resilience | ~15 defined scenarios | Hours | Scheduled (nightly/weekly), not per-PR |
+
+**Why the run-time column matters as much as the count column:** a suite structured this way lets a developer get unit-level feedback in under two minutes on every single commit, while the genuinely expensive layers (E2E, performance) run on a schedule that doesn't block every PR. A team that inverts this — a thin unit layer and a bloated E2E layer doing the unit layer's job — ends up with 20-minute feedback loops on every commit, which quietly pushes engineers toward testing less, not more, simply because the feedback is too slow to want to wait for.
+
+## 11.4 Flaky Tests: The Failure Mode the Pyramid Itself Doesn't Warn You About
+
+Every test category above assumes a passing test *means* something and a failing test *means* something. A **flaky test** — one that passes or fails non-deterministically against the exact same code — breaks that assumption quietly, and a PAPG's own async, network-heavy nature (webhooks, bank callbacks, timeouts) makes this domain more flaky-prone than most.
+
+**Why flaky tests are a worse problem than a test that simply fails every time:** a consistently failing test gets fixed or explicitly skipped — it's visible. A flaky test trains the team to click "re-run" without investigating, and once that habit forms, a *genuine* new regression that happens to land on a flaky test gets the same reflexive re-run treatment instead of the scrutiny it needs. The suite technically still "passes eventually," while its actual signal value has quietly gone to zero.
+
+**Where flakiness specifically comes from in a PAPG test suite, concretely:**
+
+| Source | Why It's Flaky, Not Just Slow |
+|---|---|
+| Polling for an async webhook delivery with a fixed, short timeout | Passes when the test environment is fast that run, fails when it's momentarily under load — the test's correctness depends on infrastructure timing, not on the code under test |
+| Shared test data across parallel test workers (e.g., two tests reusing the same merchant ID) | One worker's refund test mutates state a different worker's balance-check test reads mid-run — the failure depends on scheduling, not on either test's own logic |
+| Idempotency-key collisions across parallel runs (Part 5.5) | A key generated from a timestamp with insufficient resolution can collide under fast parallel execution — the exact mechanism meant to prevent duplicate *payments* accidentally creates duplicate *test* conflicts |
+| Mocked time that doesn't fully replace the real clock everywhere the code under test reads it | A test that mocks `Date.now()` in one layer but hits a database `NOW()` default in another sees two disagreeing clocks — intermittent, and only under specific timing |
+
+**What actually fixes this, as team practice, not just a testing tip:**
+1. **Quarantine, don't silently ignore.** A flaky test gets tagged and tracked separately, with visible ownership — never just deleted or left to fail invisibly in a report nobody reads.
+2. **Track a flakiness rate as an explicit metric**, the same way Part 13.2 tracks payment success rate — a rising flakiness rate is an early warning the suite's reliability is degrading, exactly like a rising error rate warns about the product itself.
+3. **Treat "add a longer timeout" or "add a retry" as triage, not a fix.** It can buy time, but the root cause (usually one of the four rows above) still needs to be found — a suite held together entirely by generous timeouts and blind retries is one infrastructure hiccup away from mass, uninformative failures right before a release.
+
 ---

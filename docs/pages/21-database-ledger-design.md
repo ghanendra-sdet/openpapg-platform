@@ -132,4 +132,37 @@ erDiagram
 
 Every foreign key above points *up* toward `payments` or `merchants` — nothing in this schema allows editing `payments` or `merchants` retroactively based on a later `ledger_entries` or `payment_events` row; new facts add new rows, they never rewrite old ones. That one-directional, append-only shape is what makes the whole schema auditable.
 
+## 21.4 Worked Example: One Payment and One Refund, as Actual Ledger Rows [ILLUSTRATIVE]
+
+Section 21.2 defines debit/credit as "every financial event recorded as a matched pair." Here's what that actually looks like as real `ledger_entries` rows, for the same ₹1,000 payment (2% MDR, matching Part 3.2's nodal-account diagram) followed by a ₹300 partial refund.
+
+**Event 1 — the original ₹1,000 payment lands in the nodal account:**
+
+| id | payment_id | account | entry_type | amount_paise |
+|---|---|---|---|---|
+| e1 | pay_j4k5l6 | `nodal_account` | DEBIT | 100000 |
+| e2 | pay_j4k5l6 | `merchant_payable` | CREDIT | 98000 |
+| e3 | pay_j4k5l6 | `pa_revenue` | CREDIT | 2000 |
+
+*Debits: 100000. Credits: 98000 + 2000 = 100000. Balanced.* The nodal account (an asset) increases by the full ₹1,000; that same ₹1,000 splits into what the PA now owes the merchant (a liability, `merchant_payable`) and what the PA earned as its own fee (`pa_revenue`).
+
+**Event 2 — a ₹300 partial refund, netted against what's still owed to the merchant (not yet settled):**
+
+| id | payment_id | account | entry_type | amount_paise |
+|---|---|---|---|---|
+| e4 | pay_j4k5l6 | `merchant_payable` | DEBIT | 30000 |
+| e5 | pay_j4k5l6 | `nodal_account` | CREDIT | 30000 |
+
+*Debits: 30000. Credits: 30000. Balanced.* `merchant_payable` shrinks by ₹300 — the refund reduces what the PA still owes the merchant, rather than being clawed back after the fact — and the nodal account's cash shrinks by the same ₹300 as it leaves to go back to the customer. **[DESIGN CHOICE]** — this example doesn't reverse any portion of the ₹20 fee for the partial refund; whether a partial refund should proportionally reverse the fee is a merchant-agreement decision (Part 16), not a universal accounting rule, and a real implementation needs to make that choice explicitly rather than by accident.
+
+**Reading the final balances off all five rows — never stored directly, always derived (Part 21.2):**
+
+| Account | All Debits | All Credits | Net Balance |
+|---|---|---|---|
+| `nodal_account` | 100000 | 30000 | 70000 (₹700 — still held, pending settlement) |
+| `merchant_payable` | 30000 | 98000 | 68000 (₹680 — what the PA now owes this merchant) |
+| `pa_revenue` | 0 | 2000 | 2000 (₹20 — unaffected by the refund, per the design choice above) |
+
+**The check this whole example exists to demonstrate:** sum every debit across all five rows (100000 + 30000 = 130000) and sum every credit across the same five rows (98000 + 2000 + 30000 = 130000). They're equal — not approximately, exactly, because every amount here is an integer paise value (Part 1.6). This is Part 25.11's ledger invariant, `sum(all debit entries) == sum(all credit entries)`, shown holding across a realistic two-event sequence instead of asserted as an abstract rule.
+
 ---

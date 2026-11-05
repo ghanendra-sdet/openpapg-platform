@@ -25,4 +25,16 @@ This guide labels every claim (`[REGULATORY]`, `[INDUSTRY]`, `[TECHNICAL]`, `[IL
 
 **Prioritize primary, authoritative sources over blog posts and SEO-optimized articles** — third-party summaries are convenient but are frequently outdated or subtly wrong, especially for anything regulatory, where the actual rule may have been amended since the article was written.
 
+## 28.3 Worked Example: Verifying One Claim, Start to Finish
+
+Section 28.2 describes the *categories* of source. Here's what actually applying that process looked like for one real claim in this guide — Part 2.6's discussion of MDR on UPI, which for a long time correctly read as "a live policy area, not settled history."
+
+1. **Start from the label, not the content.** The claim was tagged `[REGULATORY — this specific area is actively evolving; verify the current position directly at rbi.org.in before citing]`. That label is itself an instruction: don't just repeat this from memory, go check.
+2. **Search broadly first, then narrow toward primary sources.** An initial search surfaced a mix of news coverage and financial-advisory blog posts reporting a new MDR framework — useful as a signal that something had changed, but exactly the "secondary source" category 28.2 warns needs corroboration before citing.
+3. **Find the actual primary document.** Among the results was a direct PDF from `financialservices.gov.in` — India's Department of Financial Services — titled an FAQ on "Merchant Discount Rate (MDR) on Select UPI (P2M) Transactions." That's the government source Part 28.1's table points to for exactly this kind of question, not a summary of it.
+4. **Cross-check the specific numbers across multiple independent secondary sources**, since a single article can misreport a figure. Several independent outlets agreed on the same core numbers (0.4% MDR, ₹2,000 threshold, ₹300 cap above ₹75,000) — convergence across independently-written sources is a reasonable (though not perfect) confidence signal when you can't spend equal effort fully parsing every primary PDF yourself.
+5. **Update the guide's own label to match what's now actually known** — from "a live policy area" to a dated, sourced framework with a specific effective date (15 October 2026), while keeping a narrower, still-honest caveat: the *exemption thresholds* could still be revised by a future circular, even though the framework's existence is no longer in question.
+
+**The mistake this process is designed to catch:** taking the first search result's summary at face value and updating the guide's *number* without updating its *confidence level* to match. A claim that was genuinely uncertain six months ago and is now a dated, government-published framework needs its label to change too — not just its content — because the label is what tells the next reader how much independent verification they still owe it.
+
 ---

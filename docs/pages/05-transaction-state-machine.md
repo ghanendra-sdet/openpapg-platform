@@ -105,4 +105,34 @@ The client did the only safe thing it could do — retry, since it genuinely cou
 
 **Concurrent callbacks** — the same underlying problem, specifically when a payment network sends the "final" notification more than once (common, since most networks guarantee at-least-once delivery, not exactly-once). The fix is the same: check "have I already processed this transaction ID to a terminal state?" before applying any update.
 
+## 5.6 A Worked Trace: Two Protections, Two Different Jobs, One Payment
+
+Sections 5.3 and 5.5 introduced the state matrix and idempotency separately. Here's both mechanisms firing on the *same* real-feeling payment, back to back, to show they're catching two genuinely different failure modes — not two overlapping copies of the same protection.
+
+`pay_k5m8p2`, ₹1,299, UPI. The customer's screen doesn't visibly respond after their first tap, so they tap "Pay" again two seconds later. Separately, NPCI's own at-least-once delivery guarantee (Part 9.6) means the eventual success callback reaches OpenPAPG twice.
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    participant Client as Merchant Checkout
+    participant API as Payment API
+    participant NPCI
+
+    Customer->>Client: Taps "Pay ₹1,299"
+    Client->>API: POST /payments (Idempotency-Key: ik_9f2a)
+    API->>API: Create pay_k5m8p2: CREATED → INITIATED → PROCESSING
+    API-->>Client: 201 Created (screen doesn't visibly update in time)
+    Customer->>Client: Taps "Pay" again, 2s later
+    Client->>API: POST /payments (same Idempotency-Key: ik_9f2a)
+    API->>API: Key already seen — return existing pay_k5m8p2, PROCESSING
+    Note over API: Protection #1 (Part 5.5): duplicate CLIENT REQUEST<br/>caught before a second payment record could exist.
+    NPCI->>API: Webhook: pay_k5m8p2 SUCCESS
+    API->>API: PROCESSING → SUCCESS is legal (Part 5.3) — apply it, write ledger, notify merchant
+    NPCI->>API: Same webhook again (at-least-once delivery)
+    API->>API: pay_k5m8p2 already SUCCESS — SUCCESS has no transition back to itself
+    Note over API: Protection #2 (Part 5.3): duplicate NETWORK CALLBACK<br/>caught because the matrix has no legal SUCCESS → SUCCESS path.
+```
+
+Notice these two protections intervene at two different moments, against two different threats: the idempotency key stops a second *payment record* from ever being created, before the state machine even gets involved a second time. The transition matrix stops a second *state change* from being applied to a record that already reached a terminal state, regardless of how the duplicate arrived. Removing either one reopens a different hole — skip the idempotency check and the customer's second tap becomes a second, real ₹1,299 charge; skip the matrix check (or allow `SUCCESS → SUCCESS` as a silent no-op that still re-runs side effects) and the duplicate NPCI callback risks a second ledger credit and a second merchant webhook for money that only actually moved once.
+
 ---

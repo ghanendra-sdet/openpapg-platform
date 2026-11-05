@@ -61,6 +61,40 @@
 - **Settlement / Reconciliation / Reporting Services:** Consume events asynchronously to do their respective jobs without slowing down the real-time payment path.
 - **Databases/Cache/Storage:** The persistence layer underneath everything (Part 9.4, 9.5).
 
+### Worked Example: One Payment, Traced Through Every Box Above, With Realistic Timing
+
+The component list above describes each box statically. Here's the same architecture with one real-feeling request moving through it — a ₹2,199 card payment — so the static diagram and the dynamic request path are visibly the same thing, viewed two ways.
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    participant CDN as CDN/WAF
+    participant LB as Load Balancer
+    participant GW as API Gateway
+    participant Auth as Auth Service
+    participant Pay as Payment Service
+    participant Ledger
+    participant Risk
+    participant Bus as Event Bus
+    participant Settle as Settlement Service
+
+    Customer->>CDN: Loads checkout page (~40ms)
+    CDN->>LB: Static assets served from edge; API calls forwarded
+    LB->>GW: Routes POST /v1/payments (Part 18.2)
+    GW->>Auth: Validates API key (~5ms, Part 9.3)
+    GW->>Pay: Forwards authenticated request
+    Pay->>Risk: Real-time score request (Part 7.11, ~15ms)
+    Risk-->>Pay: APPROVE
+    Pay->>Pay: Routes to card adapter (Part 9.2), runs 3DS (Part 7.5)
+    Pay->>Ledger: Writes debit/credit pair on authorization (Part 21.4)
+    Pay->>Bus: Publishes payment.success event (Part 9.6)
+    Bus->>Settle: Consumed asynchronously — does NOT block the response
+    Pay-->>Customer: Response + webhook, ~1.8s total from tap to confirmation
+    Note over Settle: Settlement doesn't run now — it runs<br/>on its own batch schedule, next business day (Part 16)
+```
+
+**What this diagram makes visible that the static component list doesn't:** everything up to and including the Ledger write and the Event Bus publish happens on the **synchronous, customer-waiting path** — roughly 1.8 seconds, start to finish. Settlement, reconciliation, and reporting are drawn as consumers of the *same* event, but running completely off to the side, on their own schedule, exactly matching Part 4.1.1's message-flow-vs-money-flow distinction: the customer's 1.8-second experience is the message flow; the settlement service picking up that event hours or a day later is the money flow actually catching up.
+
 ## 24.1 The Whole Guide, as One Map
 
 Every part of this guide is really a close-up of one piece of the diagram below. If you've read the whole thing, this is the picture all of it was zooming into — the same map Part 1.4 promised at the very start, now with every layer filled in.

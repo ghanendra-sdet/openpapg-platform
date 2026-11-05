@@ -72,6 +72,18 @@ flowchart LR
 
 **Why this distinction matters architecturally:** a system that only tracks message flow (API responses, webhook delivery) has no way to independently catch the scenario where the money moved but the message didn't arrive, or the message said success but the money never actually settled. That independent check is reconciliation's entire job (Part 15) — reconciliation exists *specifically because* message flow and money flow can drift apart, and something has to compare them against each other rather than trusting either one alone.
 
+**Worked example: the same gap, with real clock times [ILLUSTRATIVE]** — a customer pays ₹4,500 for a phone case via UPI at checkout:
+
+| Clock Time | Message Flow Event | Money Flow Event |
+|---|---|---|
+| 6:42:03 PM | Customer taps "Pay ₹4,500" | — (nothing has moved yet) |
+| 6:42:04 PM | `payment.initiated` recorded | — |
+| 6:42:06 PM | Customer approves the UPI collect request in their banking app | Customer's issuing bank debits ₹4,500 internally |
+| 6:42:07 PM | NPCI's success response reaches OpenPAPG; `payment.success` webhook fires; merchant ships the order | ₹4,500 is now sitting in OpenPAPG's nodal account (Part 3.2) — not yet the merchant's own account |
+| Next business day, ~11:00 AM | Merchant's dashboard (Part 19.1) shows the settlement batch as processed | ₹4,410 net (after MDR) actually lands in the merchant's own bank account |
+
+The **message** confirming this payment took about 4 seconds end to end — fast enough that the customer never notices the gap exists. The **money**, by contrast, took roughly 16 hours to actually become spendable in the merchant's own account. Both timelines are "correct" and nothing went wrong in either — this is simply what Part 3.2's escrow/nodal-account design and this section's message-vs-money distinction look like on a real clock, not just as an abstract diagram. A support agent telling a merchant "the payment succeeded" 4 seconds after checkout is telling the truth about the *message*; a merchant asking "is the money actually in my account yet" 4 seconds later is asking a genuinely different question, with a genuinely different, later answer.
+
 ## 4.2 Step-by-Step, Explained
 
 1. **Customer clicks "Pay."** The frontend collects the payment method choice (UPI, card, etc.).
@@ -119,6 +131,17 @@ For each of the following, this guide answers: **what happened → why → what 
 - **Customer sees:** "Your bank declined this payment" — not "please try verifying again," since re-attempting authentication won't fix a bank-side decline.
 - **Merchant sees:** the same `payment.failed` webhook as any other decline, but ideally with the reason distinguishing "customer failed verification" (a customer-side problem) from "bank declined" (not something the merchant or customer can immediately fix by retrying the same card).
 - **QA verifies:** a mocked issuer that approves authentication but declines authorization actually produces `AUTHENTICATION_PENDING → AUTHORIZATION_PENDING → FAILED`, not a state machine that jumps straight from `AUTHENTICATION_PENDING` to `FAILED` and silently loses the fact that authentication itself had succeeded.
+
+### Authorization Succeeds but Is Never Captured
+- **What/why:** A card payment reaches `AUTHORIZED` — the issuer approved it and held the funds — but the merchant never calls the capture endpoint (Part 18.3) at all, or calls it after the authorization's validity window has already closed. This is a genuinely different failure from either scenario above: authentication succeeded *and* authorization succeeded — the money was never declined by anyone. It just sat there, held, until time ran out.
+- **Business explanation:** an authorization is a temporary hold, not a transfer — issuers only agree to keep it in place for a bounded window (commonly a matter of days, and set by the card network's own rules rather than the PAPG). If nobody captures it in time, the issuer releases the hold unilaterally, on its own schedule, whether or not the PAPG's own systems noticed.
+- **Technical flow:** `AUTHORIZED → FAILED`, triggered not by a merchant action or a customer action but by a scheduled job noticing the authorization's expiry window has closed (Part 5.4 lists `AUTHORIZED` as "Held, not moved" for exactly this reason).
+- **Money movement:** none, start to finish — this is precisely why it resolves to `FAILED` rather than needing a refund: a refund undoes money that moved (Part 3.3); here, none ever did.
+- **Ledger:** no entry — matching the "no ledger entry for a non-money-moving outcome" pattern already established for `FAILED` and for the authentication-vs-authorization scenario above.
+- **Webhook:** `payment.failed`, with a decline reason distinct from either an authentication failure or an issuer decline (e.g., `authorization_expired`) — a merchant's own operations team needs to be able to tell "the bank said no" apart from "we simply forgot to capture this in time," since only the second one is the merchant's own process failing, not the customer's bank.
+- **Customer sees:** typically nothing new at all — from the customer's side, the hold on their card simply disappears when their bank releases it, often with no explicit notification. This is exactly why a merchant-side process that reliably captures on time matters: a customer who placed an order, saw it "authorized," and then watched the hold vanish with no shipment and no explanation has a legitimately confusing experience, even though no money was ever actually taken.
+- **Merchant sees:** the same `payment.failed`-shaped webhook as any other terminal failure, but arriving on the PAPG's own schedule (when the expiry job runs), not in response to anything the merchant did — a merchant dashboard (Part 19.1) that doesn't clearly label this as "authorization expired, uncaptured" rather than a generic failure will generate confused support tickets asking why a payment that looked fine suddenly failed with no customer action involved.
+- **QA verifies:** exactly Part 25.4's test case — an authorization is created, deliberately left uncaptured past its configured validity window, and the system auto-voids it to `FAILED` on its own, without needing any external trigger; the held funds are confirmed released on the issuer's side (in a real integration) or the mock issuer's equivalent signal (in a test double).
 
 ### Pending Payment
 - **What/why:** The PAPG sent the request, but hasn't received a definitive answer yet — the bank is slow, or the network is congested.

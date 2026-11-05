@@ -49,6 +49,14 @@ flowchart TD
 | **PA-P (Physical)** | POS terminals and other physical card/QR acceptance devices |
 | **PA-CB (Cross-Border)** | Aggregating inward/outward cross-border payments |
 
+**The transition deadline has already passed — this is no longer a future date to plan around [REGULATORY — verify current enforcement status directly at rbi.org.in before citing]:** existing non-bank entities operating as PAs when the 2025 Directions took effect were required to *apply* for authorization by **31 December 2025**. Any entity that missed that application deadline was required to wind down its PA business entirely by **28 February 2026**. Both dates are now in the past as of this guide's most recent update — meaning, concretely, that any non-bank PA still operating in India today has either already secured RBI authorization (or has an application genuinely pending from before the cutoff) or is operating outside the framework. Banks themselves are exempt from this specific authorization requirement, since they're already licensed and supervised as banks — but they still must comply with the Directions' operational norms (escrow handling, grievance redressal, and the rest of this section) exactly as a non-bank PA would.
+
+**How "net worth" is actually computed, not just the headline number [REGULATORY — verify current computation rules directly at rbi.org.in before citing]:** the ₹15 crore / ₹25 crore figures above aren't just a bank-balance check — the Directions specify *how* net worth must be calculated, under the Companies Act and applicable accounting standards, and the mechanics matter for anyone actually trying to qualify:
+- **Compulsorily convertible preference shares (CCPS)** count toward net worth — a PA can raise capital this way and have it count.
+- **Deferred tax assets (DTA) are explicitly excluded** from the calculation — a PA cannot inflate its qualifying net worth using an accounting asset that doesn't represent real, deployable capital.
+
+This tightens what actually counts as "real" capital backing a PA's risk — a company with an impressive balance-sheet net worth on paper that leans heavily on deferred tax assets may still fall short of the regulatory figure once the DTA exclusion is applied.
+
 On settlement timing specifically: there is no longer a single rigid "T+1 for everyone" rule written into the Directions — the exact cycle is now a commercially negotiated term between the PA and each merchant, provided the terms are fair and transparent. What *is* fixed is a floor: crediting merchant funds no later than **T+1 banking day** is a merchant's contractual right that a PA cannot negotiate away.
 
 **Two more obligations that come with the PA authorization itself, beyond escrow and net worth [REGULATORY — verify current text directly at rbi.org.in before citing]:**
@@ -81,5 +89,23 @@ On settlement timing specifically: there is no longer a single rigid "T+1 for ev
 <div class="callout-title">⚠ Common Misconception</div>
 <p><strong>Refund ≠ Reversal.</strong> A refund undoes a <em>completed</em> payment — the money genuinely moved, and now some or all of it is moving back. A reversal cancels something that <em>never fully completed</em> in the first place, like voiding a card authorization before it was captured. They look similar to a customer ("I'm not being charged"), but they're structurally different events with different ledger treatment (Part 21) — a reversal that never moved money produces no ledger entry to undo; a refund always does.</p>
 </div>
+
+### Worked Example: A Sub-Merchant Split on a Marketplace [ILLUSTRATIVE]
+
+Section 3.3's vocabulary table defines "sub-merchant" in one line. Here's what that actually does to one payment, end to end — this is the scenario every marketplace-style platform (not just a literal e-commerce marketplace; a food-delivery app splitting between the platform and the restaurant is the same shape) has to get right.
+
+A customer buys a ₹2,000 jacket from "Aarav's Denim Co.," a small seller operating *through* a larger marketplace platform, "MartPay" — which itself is onboarded as OpenPAPG's direct merchant, with Aarav's Denim Co. onboarded underneath it as a sub-merchant.
+
+```mermaid
+flowchart TD
+    Customer["Customer pays ₹2,000"] --> Nodal["Nodal / Escrow Account<br/>(Part 3.2)"]
+    Nodal -->|"Marketplace commission: ₹200 (10%)"| MartPay["MartPay's Own Revenue<br/>(parent merchant)"]
+    Nodal -->|"PA's own MDR: ₹40 (2%, illustrative)"| PA_Revenue["OpenPAPG's Revenue Account"]
+    Nodal -->|"Remaining net: ₹1,760"| SubMerchant["Aarav's Denim Co.<br/>(sub-merchant)'s Bank Account"]
+```
+
+**Why this can't just be "settle ₹2,000 to MartPay and let MartPay pay Aarav separately":** that shape would mean MartPay is now itself acting as a payment intermediary for Aarav's money — the exact "who's actually holding customer funds, under what license" question Part 3.1's Golden Rule exists to force an answer to. A PAPG that supports marketplace splitting needs its ledger (Part 21) to record **three** separate ledger entries for this one payment — the marketplace commission, the PA's own MDR, and the sub-merchant's net payout — each tagged to a different account, not one lump "settled to MartPay" entry that leaves Aarav's actual entitlement to be worked out later outside the ledger.
+
+**What this means for settlement (Part 24) specifically:** Aarav's Denim Co. needs its *own* settlement report showing ₹1,760 net for this order, independently of MartPay's own settlement report showing its ₹200 commission — two different parties, two different bank accounts, two different settlement records, from one customer payment. A design that can only settle to the parent merchant and not to individually identifiable sub-merchants isn't marketplace-capable yet, no matter how correct its non-marketplace payment flow is.
 
 ---

@@ -33,4 +33,31 @@
 
 Requirements for Payment Status, Settlement, Reconciliation, Reports, and Dashboard follow the same shape — user story, checkable acceptance criteria, and relevant NFRs — and are expanded further in Parts 4, 9, 15, and 24.
 
+## 6.3 Worked Example: One Requirement, Traced Through Every Document Layer
+
+Section 6.1's table names five document types as if they're independent artifacts. In a real project they're not — each one narrows the previous one, and losing track of that chain is exactly how a developer ends up building the wrong thing correctly. Here's one real requirement, followed from the vaguest business statement down to the exact test that proves it's done.
+
+| Layer | What It Actually Says |
+|---|---|
+| **BRD** | "Customers who return a physical product should get their money back without needing to contact support, and Finance needs this to never allow a refund larger than what was actually collected." |
+| **PRD** | "Merchants can issue a full or partial refund on any successful payment, directly from the transaction detail screen, with the remaining refundable amount always visible before they confirm." |
+| **FRD** | `POST /v1/payments/{id}/refund` accepts an optional `amount` (Part 18.3); if omitted, refunds the full remaining balance; if present, must not exceed `original_amount − sum(previous_refunds)`; returns `422 REFUND_EXCEEDS_REMAINING_AMOUNT` otherwise (Part 7.6). |
+| **Acceptance Criteria** | Two partial refunds that together equal the original amount leave the transaction `PARTIALLY_REFUNDED` until the sum reaches the full amount, then `REFUNDED` — never silently allowed past 100%. |
+| **Test Case (Part 25.6)** | "Two partial refunds summing to the full amount → transaction correctly shows fully refunded." |
+
+**Why tracing this chain matters more than writing any one layer well:** the BRD's business language ("never allow a refund larger than what was collected") is the actual *reason* the FRD's specific inequality (`amount ≤ original_amount − sum(previous_refunds)`) exists. A developer who only ever sees the FRD line, with no visibility into the BRD it traces back to, can "correctly" implement a slightly different inequality (e.g., checking against the *original* amount instead of the *remaining* amount) that passes a shallow read of the ticket while violating the actual business rule the moment a second partial refund is attempted. Requirements traceability — keeping this chain visible, not just the final FRD line — is what lets a reviewer catch that kind of drift before it ships, not after Finance notices the books don't balance.
+
+## 6.4 What Belongs in an NFR That Beginners Usually Skip
+
+Section 6.1 defines NFRs as "how well the system must perform." In practice, four categories of non-functional requirement get missed most often on a first pass at spec'ing a payment feature, precisely because none of them show up if you only think about the happy-path user story:
+
+| NFR Category | Easy-to-Miss Example for a Payment Feature | Where This Guide Covers the "Why" |
+|---|---|---|
+| **Idempotency** | "Retrying this endpoint with the same key must never create a second side effect" — often assumed rather than written down as an explicit, testable requirement | Part 5.5 |
+| **Auditability** | "Every manual refund issued by an internal support agent must be attributable to that specific agent, permanently" — easy to forget until a compliance audit asks for it | Part 7.14, Part 12 |
+| **Data residency** | "This data must never be written to a database instance outside India" — a requirement that has nothing to do with what the feature *does* and everything to do with where it's allowed to run | Part 9.9 |
+| **Backward compatibility** | "This API change must not break a merchant integration that hasn't updated its client code yet" — a requirement about the *absence* of a visible change, which is easy to leave unstated because there's nothing to demo | Part 9.3 |
+
+A PRD or FRD that only specifies what a feature does, with none of the above, is describing a demo — not a production requirement for a system that moves real money.
+
 ---
