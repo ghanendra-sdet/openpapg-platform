@@ -1720,7 +1720,7 @@ flowchart TD
 
 | Area | Explanation |
 |---|---|
-| **OWASP** | The Open Web Application Security Project — publishes the widely referenced "OWASP Top 10" list of the most common web application vulnerability classes **[INDUSTRY]**. A useful baseline checklist, not a complete security program on its own. |
+| **OWASP** | The Open Worldwide Application Security Project (renamed from "Open Web Application Security Project" in 2023) — publishes the widely referenced "OWASP Top 10" list of the most common web application vulnerability classes, currently the 2025 edition **[INDUSTRY]**. A useful baseline checklist, not a complete security program on its own. |
 | **Authentication** | Confirming *who* is making a request (login, API keys, tokens). |
 | **Authorization / RBAC** | Confirming *what* an authenticated identity is allowed to do (Part 7.3). |
 | **MFA** | Multi-Factor Authentication — requiring a second proof of identity beyond a password, especially for high-privilege accounts. |
