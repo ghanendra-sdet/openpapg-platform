@@ -3,6 +3,7 @@ import { validateBody } from '../../middleware/validate.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
 import { loginSchema } from '../merchants/merchant.schema.js';
 import * as authService from './auth.service.js';
+import { env } from '../../config/env.js';
 
 export const authRouter = Router();
 
@@ -13,7 +14,7 @@ export const authRouter = Router();
 // force credential-stuffing attempt (guide Part 12).
 const loginRateLimit = rateLimit({
   keyPrefix: 'login',
-  max: 10,
+  max: env.LOGIN_RATE_LIMIT_MAX,
   windowSeconds: 15 * 60,
   keyFn: (req) => req.ip ?? 'unknown',
 });

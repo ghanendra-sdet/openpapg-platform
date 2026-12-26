@@ -1,3 +1,17 @@
+# Whole OpenPAPG stack with one command:
+#
+#   docker compose up --build --wait
+#
+# postgres + redis -> migrate (one-shot) -> seed (one-shot) -> app.
+# `--wait` returns once the app answers GET /ready (database + redis reachable).
+# Every value below is a DEMO value for a local machine or a CI runner only.
+#
+# Only the dependencies, for `npm run dev` against your own code:
+#   docker compose up -d postgres redis
+
+x-db-env: &db-env
+  DATABASE_URL: postgresql://openpapg:openpapg_dev_only@postgres:5432/openpapg?schema=public
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -10,12 +24,85 @@ services:
       - '5432:5432'
     volumes:
       - openpapg_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U openpapg -d openpapg']
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
     ports:
       - '6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot: applies prisma/migrations, then exits 0.
+  migrate:
+    build:
+      context: .
+      target: build
+    image: openpapg-tools:local
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    environment:
+      <<: *db-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  # One-shot: neutral demo data (example.com users, one active demo merchant).
+  # Safe to run again: it skips rows that already exist.
+  seed:
+    build:
+      context: .
+      target: build
+    image: openpapg-tools:local
+    command: ['npx', 'tsx', 'prisma/seed.ts']
+    environment:
+      <<: *db-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  app:
+    build:
+      context: .
+      target: runtime
+    image: openpapg-app:local
+    environment:
+      <<: *db-env
+      NODE_ENV: production
+      PORT: '3000'
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: demo-only-jwt-secret-for-local-and-ci-never-production
+      # Production default is 10 logins / 15 min per IP. Every request from the
+      # host reaches the container from one IP, so repeated local test runs
+      # would lock themselves out; the demo stack allows more.
+      LOGIN_RATE_LIMIT_MAX: '200'
+    ports:
+      - '3000:3000'
+    depends_on:
+      redis:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://localhost:3000/ready', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
 
 volumes:
   openpapg_postgres_data:

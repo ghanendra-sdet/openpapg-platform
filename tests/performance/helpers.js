@@ -9,7 +9,7 @@
 import http from 'k6/http';
 import { check, fail } from 'k6';
 
-const OPS_ADMIN_EMAIL = 'ops-admin@openpapg.local';
+const OPS_ADMIN_EMAIL = 'ops-admin@example.com';
 const OPS_ADMIN_PASSWORD = 'ChangeMe123!';
 
 export function setupActiveMerchantAndApiKey(baseUrl) {

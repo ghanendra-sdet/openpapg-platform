@@ -2,7 +2,6 @@ name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
     branches: [main]
 
@@ -72,3 +71,39 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # Builds the real images and starts the whole stack exactly as a user
+  # would (postgres, redis, one-shot migrate + seed, app), then smoke-tests
+  # it over HTTP. Catches what the job above cannot: a broken Dockerfile,
+  # a missing runtime dependency, wrong service wiring or a failing seed.
+  compose-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Docker versions
+        run: docker version --format '{{.Server.Version}}' && docker compose version
+
+      - name: Start the stack (build + wait for /ready)
+        run: docker compose up --build --wait --wait-timeout 180
+
+      - name: Smoke test the running stack
+        run: node scripts/compose-smoke.mjs
+
+      - name: Seed is safe to run twice
+        run: docker compose run --rm seed
+
+      - name: Service status and logs
+        if: always()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color migrate seed app
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

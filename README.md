@@ -69,19 +69,53 @@ repos, per the research guide's Part 9 technology blueprint:
 | ORM | Prisma | Schema-as-code, migrations, strong TS integration |
 | Local dev DB/cache | Docker Compose (Postgres + Redis) | One-command local environment |
 | Testing | Vitest + Supertest | Fast, TS-native, simple API testing |
-| CI | GitHub Actions | Lint → typecheck → migrate → test → build, on every push/PR |
+| CI | GitHub Actions | Lint → typecheck → migrate → test → build, plus a job that builds the images, starts the whole compose stack and smoke-tests it |
 
 Redis is used for idempotency keys (Phase 3), risk-engine velocity counters (Phase 10), and rate
 limiting (Phase 10) — see guide Part 5.4/9.5.
 
 ## Running Locally
 
+### The whole stack, one command (Docker)
+
+```bash
+docker compose up --build --wait     # or: npm run stack:up
+```
+
+This starts five services: `postgres`, `redis`, `migrate` (one-shot `prisma migrate deploy`),
+`seed` (one-shot demo data) and `app` on http://localhost:3000. `--wait` returns once the app
+answers `GET /ready` (database and Redis both reachable). Then:
+
+```bash
+node scripts/compose-smoke.mjs       # or: npm run stack:smoke - 8 HTTP checks against the running stack
+docker compose down -v               # or: npm run stack:down - stop and delete the demo data
+```
+
+Demo logins from `prisma/seed.ts` (local/CI only, change them anywhere shared):
+
+| Role | Email | Password |
+|---|---|---|
+| `OPS_ADMIN` | `ops-admin@example.com` | `ChangeMe123!` |
+| `SUPPORT_AGENT` | `support@example.com` | `ChangeMe123!` |
+| `MERCHANT_ADMIN` of the ACTIVE merchant "Demo Store" | `demo-merchant@example.com` | `DemoMerchant123!` |
+
+All values in `docker-compose.yml` are demo values. The demo stack allows 200 logins per 15
+minutes per IP (`LOGIN_RATE_LIMIT_MAX`) so repeated test runs from one machine do not lock
+themselves out; the code default is 10.
+
+The end-to-end API test suite for this service lives in a separate repo,
+[playwright-starter-framework](https://github.com/ghanendra-sdet/playwright-starter-framework),
+which checks this repo out, starts it with the command above and runs Playwright API tests
+against it.
+
+### Developing against your own code
+
 ```bash
 cp .env.example .env       # then set a real JWT_SECRET (see the comment in .env.example)
 npm install
-npm run docker:up          # starts Postgres + Redis
+npm run docker:up          # starts only Postgres + Redis
 npm run prisma:migrate     # creates the database schema
-npm run prisma:seed        # creates one OPS_ADMIN login for local testing
+npm run prisma:seed        # demo logins (see the table above)
 npm run dev                # starts the API on http://localhost:3000
 ```
 
@@ -229,9 +263,11 @@ never a float or decimal type — per the guide's Part 1.6 rule.
   lets in-flight requests finish, *then* closes the DB/Redis connections, with a 10s hard timeout
   so a stuck connection can't block shutdown forever.
 - **Production Dockerfile**: multi-stage (build → slim runtime), non-root user, a `HEALTHCHECK`
-  wired to `/health`. `docker-compose.yml` is for *local dev dependencies* (Postgres/Redis) only —
-  this `Dockerfile` is what Part 10's DevOps pipeline (build → registry → deploy) would actually
-  ship.
+  wired to `/health`. The runtime stage copies the Prisma client generated in the build stage
+  (the Prisma CLI is a dev dependency and is not in the runtime image). `docker-compose.yml` runs
+  the whole stack for local use and CI (the `build` stage doubles as the image for the one-shot
+  `migrate` and `seed` services); this `Dockerfile` is what Part 10's DevOps pipeline
+  (build → registry → deploy) would actually ship.
 
 ## Development Roadmap
 
